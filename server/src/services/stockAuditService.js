@@ -15,19 +15,19 @@ function assertStockFinalize(user) {
   if (!hasPermission(user, 'stock.finalize')) throw forbidden('You do not have permission to finalize stock audits.');
 }
 
-function nextAuditCode(db) {
+async function nextAuditCode(db) {
   const prefix = `SA-${todayIso().replace(/-/g, '')}-`;
-  const row = db
+  const row = await db
     .prepare("SELECT code FROM stock_audits WHERE code LIKE ? ORDER BY code DESC LIMIT 1")
     .get(`${prefix}%`);
   const n = row ? Number(row.code.slice(prefix.length)) + 1 : 1;
   return `${prefix}${String(n).padStart(4, '0')}`;
 }
 
-export function listAudits(user) {
+export async function listAudits(user) {
   assertStockRead(user);
   const db = getDb();
-  const rows = db
+  const rows = await db
     .prepare(
       `SELECT a.*, u.full_name AS created_by_name, f.full_name AS finalized_by_name,
          (SELECT COUNT(*) FROM stock_audit_lines l WHERE l.audit_id = a.id) AS line_count,
@@ -43,7 +43,7 @@ export function listAudits(user) {
   return rows;
 }
 
-export function createAudit(payload, user) {
+export async function createAudit(payload, user) {
   assertStockCreate(user);
   const db = getDb();
   const scope = ['all', 'category', 'selected'].includes(payload.scope) ? payload.scope : 'all';
@@ -51,30 +51,31 @@ export function createAudit(payload, user) {
   if (scope === 'category') {
     const categoryId = Number(payload.category_id);
     if (!categoryId) throw unprocessable('Select a category for this audit.', { category_id: 'Select a category.' });
-    items = db.prepare('SELECT id, stock_qty FROM items WHERE active = 1 AND category_id = ? ORDER BY id').all(categoryId);
+    items = await db.prepare('SELECT id, stock_qty FROM items WHERE active = 1 AND category_id = ? ORDER BY id').all(categoryId);
   } else if (scope === 'selected') {
     const ids = Array.isArray(payload.item_ids) ? payload.item_ids.map(Number).filter(Boolean) : [];
     if (!ids.length) throw unprocessable('Select at least one item.', { item_ids: 'Select at least one item.' });
     const placeholders = ids.map(() => '?').join(',');
-    items = db.prepare(`SELECT id, stock_qty FROM items WHERE active = 1 AND id IN (${placeholders})`).all(...ids);
+    items = await db.prepare(`SELECT id, stock_qty FROM items WHERE active = 1 AND id IN (${placeholders})`).all(...ids);
   } else {
-    items = db.prepare('SELECT id, stock_qty FROM items WHERE active = 1 ORDER BY id').all();
+    items = await db.prepare('SELECT id, stock_qty FROM items WHERE active = 1 ORDER BY id').all();
   }
   if (!items.length) throw unprocessable('There are no active items to audit.');
 
   const note = String(payload.note || '').trim() || null;
   const createdAt = nowIso();
-  const id = tx(() => {
-    const code = nextAuditCode(db);
-    const info = db
-      .prepare('INSERT INTO stock_audits (code, status, scope, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(code, 'draft', scope, note, user.id, createdAt);
-    const auditId = Number(info.lastInsertRowid);
-    const insertLine = db.prepare(
-      'INSERT INTO stock_audit_lines (audit_id, item_id, system_qty, counted_qty, variance) VALUES (?, ?, ?, NULL, NULL)',
-    );
-    for (const item of items) insertLine.run(auditId, item.id, item.stock_qty);
-    recordAudit({
+  const id = await tx(async () => {
+    const code = await nextAuditCode(db);
+    const inserted = await db
+      .prepare('INSERT INTO stock_audits (code, status, scope, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id')
+      .get(code, 'draft', scope, note, user.id, createdAt);
+    const auditId = Number(inserted.id);
+    for (const item of items) {
+      await db.prepare(
+        'INSERT INTO stock_audit_lines (audit_id, item_id, system_qty, counted_qty, variance) VALUES (?, ?, ?, NULL, NULL)',
+      ).run(auditId, item.id, item.stock_qty);
+    }
+    await recordAudit({
       actor: user,
       entity: 'stock_audits',
       recordId: auditId,
@@ -86,10 +87,10 @@ export function createAudit(payload, user) {
   return getAudit(id, user);
 }
 
-export function getAudit(id, user, params = {}) {
+export async function getAudit(id, user, params = {}) {
   assertStockRead(user);
   const db = getDb();
-  const audit = db
+  const audit = await db
     .prepare(
       `SELECT a.*, u.full_name AS created_by_name, f.full_name AS finalized_by_name
        FROM stock_audits a LEFT JOIN users u ON u.id = a.created_by
@@ -98,7 +99,7 @@ export function getAudit(id, user, params = {}) {
     .get(Number(id));
   if (!audit) throw notFound('Stock audit not found');
 
-  const summary = db
+  const summary = await db
     .prepare(
       `SELECT COUNT(*) AS total,
          COALESCE(SUM(CASE WHEN counted_qty IS NOT NULL THEN 1 ELSE 0 END), 0) AS counted,
@@ -124,18 +125,18 @@ export function getAudit(id, user, params = {}) {
   if (params.variance === 'negative') where.push('l.variance < 0');
   const whereSql = where.join(' AND ');
   const pageSize = Math.min(200, Math.max(10, Number(params.pageSize) || 50));
-  const total = db
+  const total = (await db
     .prepare(`SELECT COUNT(*) AS n FROM stock_audit_lines l JOIN items i ON i.id = l.item_id WHERE ${whereSql}`)
-    .get(...args).n;
+    .get(...args)).n;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(pages, Math.max(1, Number(params.page) || 1));
-  const lines = db
+  const lines = (await db
     .prepare(
       `SELECT l.*, i.title AS item_title, i.manual_code, i.barcode
        FROM stock_audit_lines l JOIN items i ON i.id = l.item_id
-       WHERE ${whereSql} ORDER BY i.title COLLATE NOCASE LIMIT ? OFFSET ?`,
+       WHERE ${whereSql} ORDER BY lower(i.title) LIMIT ? OFFSET ?`,
     )
-    .all(...args, pageSize, (page - 1) * pageSize)
+    .all(...args, pageSize, (page - 1) * pageSize))
     .map((line) => ({
       ...line,
       system_qty: fromMinor(line.system_qty, 'qty'),
@@ -158,41 +159,39 @@ export function getAudit(id, user, params = {}) {
   };
 }
 
-export function saveCounts(auditId, counts, user) {
+export async function saveCounts(auditId, counts, user) {
   assertStockCreate(user);
   const db = getDb();
-  const audit = db.prepare('SELECT * FROM stock_audits WHERE id = ?').get(Number(auditId));
+  const audit = await db.prepare('SELECT * FROM stock_audits WHERE id = ?').get(Number(auditId));
   if (!audit) throw notFound('Stock audit not found');
   if (audit.status !== 'draft') throw unprocessable('A finalized audit cannot be edited.');
   if (!Array.isArray(counts) || !counts.length) throw unprocessable('No counts were supplied.');
 
-  tx(() => {
-    const update = db.prepare(
-      'UPDATE stock_audit_lines SET counted_qty = ?, variance = ? WHERE id = ? AND audit_id = ?',
-    );
-    const find = db.prepare('SELECT * FROM stock_audit_lines WHERE id = ? AND audit_id = ?');
+  await tx(async () => {
     for (const entry of counts) {
-      const line = find.get(Number(entry.line_id), Number(auditId));
+      const line = await db.prepare('SELECT * FROM stock_audit_lines WHERE id = ? AND audit_id = ?').get(Number(entry.line_id), Number(auditId));
       if (!line) continue;
       const counted = toMinor(entry.counted_qty, 'qty');
       if (!Number.isFinite(counted)) {
         throw unprocessable('Counted quantity must be a number.');
       }
       if (counted < 0) throw unprocessable('Counted quantity cannot be negative.');
-      update.run(counted, counted - line.system_qty, line.id, Number(auditId));
+      await db.prepare(
+        'UPDATE stock_audit_lines SET counted_qty = ?, variance = ? WHERE id = ? AND audit_id = ?',
+      ).run(counted, counted - line.system_qty, line.id, Number(auditId));
     }
   });
   return getAudit(auditId, user);
 }
 
-export function finalizeAudit(auditId, payload, user) {
+export async function finalizeAudit(auditId, payload, user) {
   assertStockFinalize(user);
   const db = getDb();
-  const audit = db.prepare('SELECT * FROM stock_audits WHERE id = ?').get(Number(auditId));
+  const audit = await db.prepare('SELECT * FROM stock_audits WHERE id = ?').get(Number(auditId));
   if (!audit) throw notFound('Stock audit not found');
   if (audit.status !== 'draft') throw unprocessable('This audit is already finalized.');
 
-  const lines = db
+  const lines = await db
     .prepare('SELECT * FROM stock_audit_lines WHERE audit_id = ? ORDER BY id')
     .all(audit.id);
   const uncounted = lines.filter((l) => l.counted_qty === null).length;
@@ -205,13 +204,13 @@ export function finalizeAudit(auditId, payload, user) {
 
   const note = String(payload.note || audit.note || '').trim() || null;
   const at = nowIso();
-  tx(() => {
+  await tx(async () => {
     let adjusted = 0;
     for (const line of lines) {
       const counted = line.counted_qty === null ? line.system_qty : line.counted_qty;
-      const current = db.prepare('SELECT stock_qty FROM items WHERE id = ?').get(line.item_id).stock_qty;
+      const current = (await db.prepare('SELECT stock_qty FROM items WHERE id = ?').get(line.item_id)).stock_qty;
       if (counted !== current) {
-        const movementId = insertStockMovement({
+        const movementId = await insertStockMovement({
           itemId: line.item_id,
           qtyChange: counted - current,
           source: 'audit',
@@ -220,23 +219,23 @@ export function finalizeAudit(auditId, payload, user) {
           userId: user.id,
           at,
         });
-        db.prepare(
+        await db.prepare(
           'UPDATE stock_audit_lines SET adjustment_movement_id = ?, counted_qty = ?, variance = ? WHERE id = ?',
         ).run(movementId, counted, counted - line.system_qty, line.id);
         adjusted += 1;
       } else if (line.counted_qty === null) {
-        db.prepare('UPDATE stock_audit_lines SET counted_qty = ?, variance = 0 WHERE id = ?').run(
+        await db.prepare('UPDATE stock_audit_lines SET counted_qty = ?, variance = 0 WHERE id = ?').run(
           counted,
           line.id,
         );
       }
     }
-    db.prepare("UPDATE stock_audits SET status = 'finalized', finalized_by = ?, finalized_at = ? WHERE id = ?").run(
+    await db.prepare("UPDATE stock_audits SET status = 'finalized', finalized_by = ?, finalized_at = ? WHERE id = ?").run(
       user.id,
       at,
       audit.id,
     );
-    recordAudit({
+    await recordAudit({
       actor: user,
       entity: 'stock_audits',
       recordId: audit.id,
@@ -249,8 +248,8 @@ export function finalizeAudit(auditId, payload, user) {
   return getAudit(audit.id, user);
 }
 
-export function demandSummary() {
-  return getDb()
+export async function demandSummary() {
+  return (await getDb()
     .prepare('SELECT COUNT(*) AS n FROM items WHERE active = 1 AND min_qty > 0 AND stock_qty <= min_qty')
-    .get().n;
+    .get()).n;
 }

@@ -2,19 +2,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-// Test data lives in an isolated temporary folder. These assignments must run
-// before any module reads src/config.js, so every project module is imported
-// dynamically from the helpers below.
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-book-test-'));
+// Tests run against a dedicated PostgreSQL database. Point DATABASE_URL at a
+// scratch database (e.g. ledger_book_test) before running `npm test`.
+if (!process.env.DATABASE_URL && !process.env.POSTGRES_URL) {
+  throw new Error('DATABASE_URL is required to run tests (use a scratch database).');
+}
 process.env.NODE_ENV = 'test';
-process.env.LEDGER_BOOK_DATA = dir;
-process.env.LEDGER_BOOK_DB = path.join(dir, 'ledger.db');
 
-export const testDataDir = dir;
+export const testDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-book-test-'));
 
 export async function startServer({ seedData = true } = {}) {
   const { seed } = await import('../src/db/seed.js');
-  if (seedData) seed();
+  if (seedData) await seed();
   const { createApp } = await import('../src/app.js');
   const app = createApp();
   const server = await new Promise((resolve, reject) => {
@@ -30,7 +29,7 @@ export async function stopServer(server) {
     await new Promise((resolve) => server.close(resolve));
   }
   const { closeDb } = await import('../src/db/database.js');
-  closeDb();
+  await closeDb();
   fs.rmSync(testDataDir, { recursive: true, force: true });
 }
 

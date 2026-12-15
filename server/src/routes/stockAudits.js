@@ -3,41 +3,41 @@ import { createAudit, getAudit, listAudits, saveCounts, finalizeAudit } from '..
 
 const router = express.Router();
 
-router.get('/', (req, res, next) => {
+router.get('/', async (req, res, next) => {
   try {
-    res.json({ rows: listAudits(req.user) });
+    res.json({ rows: await listAudits(req.user) });
   } catch (error) {
     next(error);
   }
 });
 
-router.post('/', (req, res, next) => {
+router.post('/', async (req, res, next) => {
   try {
-    res.status(201).json(createAudit(req.body || {}, req.user));
+    res.status(201).json(await createAudit(req.body || {}, req.user));
   } catch (error) {
     next(error);
   }
 });
 
-router.get('/:id', (req, res, next) => {
+router.get('/:id', async (req, res, next) => {
   try {
-    res.json(getAudit(req.params.id, req.user, req.query));
+    res.json(await getAudit(req.params.id, req.user, req.query));
   } catch (error) {
     next(error);
   }
 });
 
-router.patch('/:id/counts', (req, res, next) => {
+router.patch('/:id/counts', async (req, res, next) => {
   try {
-    res.json(saveCounts(req.params.id, req.body?.counts, req.user));
+    res.json(await saveCounts(req.params.id, req.body?.counts, req.user));
   } catch (error) {
     next(error);
   }
 });
 
-router.post('/:id/finalize', (req, res, next) => {
+router.post('/:id/finalize', async (req, res, next) => {
   try {
-    res.json(finalizeAudit(req.params.id, req.body || {}, req.user));
+    res.json(await finalizeAudit(req.params.id, req.body || {}, req.user));
   } catch (error) {
     next(error);
   }

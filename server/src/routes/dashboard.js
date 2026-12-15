@@ -3,8 +3,12 @@ import { dashboardData } from '../services/dashboardService.js';
 
 const router = express.Router();
 
-router.get('/', (req, res) => {
-  res.json(dashboardData(req.user));
+router.get('/', async (req, res, next) => {
+  try {
+    res.json(await dashboardData(req.user));
+  } catch (error) {
+    next(error);
+  }
 });
 
 export default router;

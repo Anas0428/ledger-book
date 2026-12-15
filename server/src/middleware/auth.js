@@ -2,18 +2,20 @@ import { SESSION_COOKIE } from '../config.js';
 import { userForToken } from '../services/authService.js';
 import { unauthorized, forbidden } from '../core/errors.js';
 import { hasPermission } from '../core/permissions.js';
+import { warmSettings } from '../core/settings.js';
 
-export function loadUser(req, res, next) {
-  const token = req.cookies?.[SESSION_COOKIE];
-  if (token) {
-    try {
-      const user = userForToken(token);
+export async function loadUser(req, res, next) {
+  try {
+    await warmSettings();
+    const token = req.cookies?.[SESSION_COOKIE];
+    if (token) {
+      const user = await userForToken(token);
       if (user) req.user = user;
       else res.clearCookie(SESSION_COOKIE, { path: '/' });
-    } catch (error) {
-      next(error);
-      return;
     }
+  } catch (error) {
+    next(error);
+    return;
   }
   next();
 }

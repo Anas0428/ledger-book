@@ -5,18 +5,21 @@ import './helpers.js';
 let validateField;
 let requireStrongPassword;
 let saveSetting;
+let warmSettings;
 let closeDb;
 
 before(async () => {
-  const { openDb } = await import('../src/db/database.js');
+  const { openDb, closeDb: close, ensureSchema } = await import('../src/db/database.js');
   openDb();
-  ({ closeDb } = await import('../src/db/database.js'));
+  await ensureSchema();
+  closeDb = close;
   ({ validateField, requireStrongPassword } = await import('../src/core/validation.js'));
-  ({ saveSetting } = await import('../src/core/settings.js'));
+  ({ saveSetting, warmSettings } = await import('../src/core/settings.js'));
+  await warmSettings();
 });
 
-after(() => {
-  closeDb?.();
+after(async () => {
+  await closeDb?.();
 });
 
 const field = (type, extra = {}) => ({ name: 'value', label: 'Value', type, ...extra });
@@ -34,13 +37,15 @@ test('values match the configured Pakistani mobile formats', () => {
   assert.ok(validateField(field('phone'), '04001234567').error);
 });
 
-test('mobile validation follows a customised setting', () => {
-  saveSetting('validation.mobile_regex', '^03[0-9]{9}$', 1);
+test('mobile validation follows a customised setting', async () => {
+  await saveSetting('validation.mobile_regex', '^03[0-9]{9}$', 1);
+  await warmSettings();
   try {
     assert.equal(validateField(field('phone'), '03001234567').error, undefined);
     assert.ok(validateField(field('phone'), '+923001234567').error);
   } finally {
-    saveSetting('validation.mobile_regex', '^(\\+?92|0)?3[0-9]{9}$', 1);
+    await saveSetting('validation.mobile_regex', '^(\\+?92|0)?3[0-9]{9}$', 1);
+    await warmSettings();
   }
 });
 

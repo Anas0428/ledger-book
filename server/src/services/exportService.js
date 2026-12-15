@@ -52,6 +52,7 @@ export function buildCsv(resource, rows, user) {
 
 export function buildPdf(resource, rows, user, options = {}) {
   return new Promise((resolve, reject) => {
+    (async () => {
     try {
       const cols = visibleColumns(resource, user).slice(0, 9);
       const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 30 });
@@ -60,7 +61,7 @@ export function buildPdf(resource, rows, user, options = {}) {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
-      const company = getDb().prepare('SELECT name FROM company_profile WHERE id = 1').get();
+      const company = await getDb().prepare('SELECT name FROM company_profile WHERE id = 1').get();
       const pageWidth = doc.page.width - 60;
       const colWidth = pageWidth / Math.max(1, cols.length);
       const startX = 30;
@@ -119,6 +120,7 @@ export function buildPdf(resource, rows, user, options = {}) {
     } catch (error) {
       reject(error);
     }
+    })();
   });
 }
 

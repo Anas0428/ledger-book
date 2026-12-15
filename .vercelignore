@@ -1,0 +1,5 @@
+server/data/
+web/dist/
+.vercel/
+.env*.local
+node_modules/

@@ -6,29 +6,33 @@ const router = express.Router();
 
 router.use(requireRole('admin'));
 
-router.get('/', (req, res) => {
-  res.json({ rows: listUsers() });
-});
-
-router.get('/:id', (req, res, next) => {
+router.get('/', async (req, res, next) => {
   try {
-    res.json(getUser(req.params.id));
+    res.json({ rows: await listUsers() });
   } catch (error) {
     next(error);
   }
 });
 
-router.post('/', (req, res, next) => {
+router.get('/:id', async (req, res, next) => {
   try {
-    res.status(201).json(createUser(req.body || {}, req.user));
+    res.json(await getUser(req.params.id));
   } catch (error) {
     next(error);
   }
 });
 
-router.put('/:id', (req, res, next) => {
+router.post('/', async (req, res, next) => {
   try {
-    res.json(updateUser(req.params.id, req.body || {}, req.user));
+    res.status(201).json(await createUser(req.body || {}, req.user));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/:id', async (req, res, next) => {
+  try {
+    res.json(await updateUser(req.params.id, req.body || {}, req.user));
   } catch (error) {
     next(error);
   }

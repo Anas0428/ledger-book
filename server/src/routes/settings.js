@@ -2,23 +2,27 @@ import express from 'express';
 import { SETTING_DEFS, SETTING_MAP, readAllSettings, saveSetting, validateSetting } from '../core/settings.js';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../core/audit.js';
-import { getDb, tx } from '../db/database.js';
+import { tx } from '../db/database.js';
 import { unprocessable } from '../core/errors.js';
 
 const router = express.Router();
 
-router.get('/', (req, res) => {
-  const values = readAllSettings();
-  res.json({
-    settings: SETTING_DEFS.filter((d) => !d.hidden).map((def) => ({
-      ...def,
-      value: values[def.key],
-    })),
-    groups: [...new Set(SETTING_DEFS.filter((d) => !d.hidden).map((d) => d.group))],
-  });
+router.get('/', async (req, res, next) => {
+  try {
+    const values = await readAllSettings();
+    res.json({
+      settings: SETTING_DEFS.filter((d) => !d.hidden).map((def) => ({
+        ...def,
+        value: values[def.key],
+      })),
+      groups: [...new Set(SETTING_DEFS.filter((d) => !d.hidden).map((d) => d.group))],
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.put('/', requirePermission('settings.manage'), (req, res, next) => {
+router.put('/', requirePermission('settings.manage'), async (req, res, next) => {
   try {
     const payload = req.body || {};
     const errors = {};
@@ -35,12 +39,12 @@ router.put('/', requirePermission('settings.manage'), (req, res, next) => {
     }
     if (Object.keys(errors).length) throw unprocessable('Some settings are invalid.', errors);
 
-    const before = readAllSettings();
-    tx(() => {
-      for (const [def, value] of updates) saveSetting(def.key, value, req.user.id);
+    const before = await readAllSettings();
+    await tx(async () => {
+      for (const [def, value] of updates) await saveSetting(def.key, value, req.user.id);
     });
-    const after = readAllSettings();
-    recordAudit({
+    const after = await readAllSettings();
+    await recordAudit({
       actor: req.user,
       entity: 'settings',
       recordId: 'settings',
@@ -56,8 +60,7 @@ router.put('/', requirePermission('settings.manage'), (req, res, next) => {
 });
 
 router.get('/database-location', (req, res) => {
-  const row = getDb().prepare("SELECT file FROM pragma_database_list WHERE name = 'main'").get();
-  res.json({ location: row?.file || null });
+  res.json({ location: process.env.DATABASE_URL ? 'Managed PostgreSQL (Neon)' : null });
 });
 
 export default router;

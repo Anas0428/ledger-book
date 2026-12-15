@@ -23,39 +23,39 @@ import { getAccount, addMovement } from '../services/accountService.js';
 import { hasPermission } from '../core/permissions.js';
 import { getDb, nowIso, tx } from '../db/database.js';
 import { recordAudit } from '../core/audit.js';
-import { forbidden, unprocessable, notFound } from '../core/errors.js';
+import { forbidden, unprocessable } from '../core/errors.js';
 import { toMinor, fromMinor } from '../core/money.js';
 
 const router = express.Router();
 
 /* ------------------------------------------------------------------ items */
 
-router.get('/items/demand', (req, res, next) => {
+router.get('/items/demand', async (req, res, next) => {
   try {
     if (!hasPermission(req.user, 'masters.read')) throw forbidden('You do not have permission to view items.');
-    const rows = demandList(req.user);
+    const rows = await demandList(req.user);
     res.json({ rows, total: rows.length });
   } catch (error) {
     next(error);
   }
 });
 
-router.get('/items/lookup', (req, res, next) => {
+router.get('/items/lookup', async (req, res, next) => {
   try {
     if (!hasPermission(req.user, 'masters.read')) throw forbidden('You do not have permission to view items.');
     const q = String(req.query.q || '').trim();
     if (!q) return res.json({ rows: [] });
     const like = `%${q}%`;
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(
         `SELECT t.*, rc.title AS category_id_label, rb.title AS brand_id_label
          FROM items t
          LEFT JOIN categories rc ON rc.id = t.category_id
          LEFT JOIN brands rb ON rb.id = t.brand_id
          WHERE t.active = 1 AND (t.title LIKE ? OR t.manual_code LIKE ? OR t.barcode LIKE ?)
-         ORDER BY t.title COLLATE NOCASE LIMIT 20`,
+         ORDER BY lower(t.title) LIMIT 20`,
       )
-      .all(like, like, like)
+      .all(like, like, like))
       .map((row) => decorateRow(getResource('items'), row, req.user));
     res.json({ rows });
   } catch (error) {
@@ -63,22 +63,22 @@ router.get('/items/lookup', (req, res, next) => {
   }
 });
 
-router.get('/search-rate', (req, res, next) => {
+router.get('/search-rate', async (req, res, next) => {
   try {
     const resource = resourceOrThrow('items');
     assertRead(resource, req.user);
     const q = String(req.query.q || '').trim();
     const like = `%${q}%`;
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(
         `SELECT t.*, rc.title AS category_id_label, rb.title AS brand_id_label
          FROM items t
          LEFT JOIN categories rc ON rc.id = t.category_id
          LEFT JOIN brands rb ON rb.id = t.brand_id
          WHERE t.active = 1 ${q ? 'AND (t.title LIKE ? OR t.manual_code LIKE ? OR t.barcode LIKE ?)' : ''}
-         ORDER BY t.title COLLATE NOCASE LIMIT 50`,
+         ORDER BY lower(t.title) LIMIT 50`,
       )
-      .all(...(q ? [like, like, like] : []))
+      .all(...(q ? [like, like, like] : [])))
       .map((row) => {
         const item = decorateRow(resource, row, req.user);
         if (row.purchase_price > 0) {
@@ -98,12 +98,12 @@ router.get('/search-rate', (req, res, next) => {
   }
 });
 
-router.post('/items/:id/stock-adjust', (req, res, next) => {
+router.post('/items/:id/stock-adjust', async (req, res, next) => {
   try {
     if (!hasPermission(req.user, 'stock.create') && !hasPermission(req.user, 'masters.write')) {
       throw forbidden('You do not have permission to adjust stock.');
     }
-    const item = rawRecord(resourceOrThrow('items'), req.params.id);
+    const item = await rawRecord(resourceOrThrow('items'), req.params.id);
     const qtyChange = toMinor(req.body?.qty_change, 'qty');
     if (!Number.isFinite(qtyChange) || qtyChange === 0) {
       throw unprocessable('Enter a non-zero quantity change.', { qty_change: 'Enter a non-zero quantity.' });
@@ -116,8 +116,8 @@ router.post('/items/:id/stock-adjust', (req, res, next) => {
     }
     const at = nowIso();
     let movementId;
-    tx(() => {
-      movementId = insertStockMovement({
+    await tx(async () => {
+      movementId = await insertStockMovement({
         itemId: item.id,
         qtyChange,
         source: 'adjustment',
@@ -125,7 +125,7 @@ router.post('/items/:id/stock-adjust', (req, res, next) => {
         userId: req.user.id,
         at,
       });
-      recordAudit({
+      await recordAudit({
         actor: req.user,
         entity: 'items',
         recordId: item.id,
@@ -136,7 +136,7 @@ router.post('/items/:id/stock-adjust', (req, res, next) => {
       });
     });
     res.status(201).json({
-      item: getRecord(resourceOrThrow('items'), item.id, req.user),
+      item: await getRecord(resourceOrThrow('items'), item.id, req.user),
       movement_id: movementId,
     });
   } catch (error) {
@@ -144,12 +144,12 @@ router.post('/items/:id/stock-adjust', (req, res, next) => {
   }
 });
 
-router.get('/items/:id/history', (req, res, next) => {
+router.get('/items/:id/history', async (req, res, next) => {
   try {
     const resource = resourceOrThrow('items');
     assertRead(resource, req.user);
-    rawRecord(resource, req.params.id);
-    res.json(getItemHistory(Number(req.params.id), req.user));
+    await rawRecord(resource, req.params.id);
+    res.json(await getItemHistory(Number(req.params.id), req.user));
   } catch (error) {
     next(error);
   }
@@ -157,21 +157,21 @@ router.get('/items/:id/history', (req, res, next) => {
 
 /* -------------------------------------------------------------- customers */
 
-router.post('/customers/bulk-location/preview', (req, res, next) => {
+router.post('/customers/bulk-location/preview', async (req, res, next) => {
   try {
     const resource = resourceOrThrow('customers');
     assertWrite(resource, req.user);
     const params = { ...(req.body?.filters || {}) };
     const { where, args } = buildFilters(resource, params);
     const whereSql = where.length ? where.join(' AND ') : '1=1';
-    const n = getDb().prepare(`SELECT COUNT(*) AS n FROM customers t WHERE ${whereSql}`).get(...args).n;
+    const n = (await getDb().prepare(`SELECT COUNT(*) AS n FROM customers t WHERE ${whereSql}`).get(...args)).n;
     res.json({ count: n });
   } catch (error) {
     next(error);
   }
 });
 
-router.post('/customers/bulk-location', (req, res, next) => {
+router.post('/customers/bulk-location', async (req, res, next) => {
   try {
     const resource = resourceOrThrow('customers');
     assertWrite(resource, req.user);
@@ -191,7 +191,7 @@ router.post('/customers/bulk-location', (req, res, next) => {
       [areaId, 'area'],
     ]) {
       if (id) {
-        const loc = db.prepare('SELECT id, kind FROM locations WHERE id = ?').get(id);
+        const loc = await db.prepare('SELECT id, kind FROM locations WHERE id = ?').get(id);
         if (!loc || loc.kind !== kind) throw unprocessable(`Select a valid ${kind}.`);
       }
     }
@@ -208,13 +208,12 @@ router.post('/customers/bulk-location', (req, res, next) => {
       }
     }
     const whereSql = where.length ? where.join(' AND ') : '1=1';
-    const matched = db
+    const matched = await db
       .prepare(`SELECT t.id, t.sector_id, t.area_id FROM customers t WHERE ${whereSql}`)
       .all(...args);
     if (!matched.length) return res.json({ updated: 0, message: 'No customers matched the selected filters.' });
 
-    tx(() => {
-      const update = db.prepare('UPDATE customers SET sector_id = ?, area_id = ?, updated_at = ?, updated_by = ? WHERE id = ?');
+    await tx(async () => {
       const at = nowIso();
       for (const customer of matched) {
         const before = { sector_id: customer.sector_id, area_id: customer.area_id };
@@ -222,8 +221,14 @@ router.post('/customers/bulk-location', (req, res, next) => {
           sector_id: sectorId || customer.sector_id,
           area_id: areaId || customer.area_id,
         };
-        update.run(after.sector_id, after.area_id, at, req.user.id, customer.id);
-        recordAudit({
+        await db.prepare('UPDATE customers SET sector_id = ?, area_id = ?, updated_at = ?, updated_by = ? WHERE id = ?').run(
+          after.sector_id,
+          after.area_id,
+          at,
+          req.user.id,
+          customer.id,
+        );
+        await recordAudit({
           actor: req.user,
           entity: 'customers',
           recordId: customer.id,
@@ -233,7 +238,7 @@ router.post('/customers/bulk-location', (req, res, next) => {
           reason: 'Bulk Update Area/Sector',
         });
       }
-      recordAudit({
+      await recordAudit({
         actor: req.user,
         entity: 'customers',
         recordId: 'bulk',
@@ -250,17 +255,17 @@ router.post('/customers/bulk-location', (req, res, next) => {
 
 /* --------------------------------------------------------------- accounts */
 
-router.get('/accounts/:id/ledger', (req, res, next) => {
+router.get('/accounts/:id/ledger', async (req, res, next) => {
   try {
-    res.json(getAccount(req.params.id, req.user, req.query));
+    res.json(await getAccount(req.params.id, req.user, req.query));
   } catch (error) {
     next(error);
   }
 });
 
-router.post('/accounts/:id/movements', (req, res, next) => {
+router.post('/accounts/:id/movements', async (req, res, next) => {
   try {
-    res.status(201).json(addMovement(req.params.id, req.body || {}, req.user));
+    res.status(201).json(await addMovement(req.params.id, req.body || {}, req.user));
   } catch (error) {
     next(error);
   }
@@ -276,7 +281,7 @@ router.get('/:key/export', async (req, res, next) => {
     if (!['csv', 'pdf'].includes(format)) {
       throw unprocessable('Export format must be csv or pdf.');
     }
-    const rows = exportRows(resource, req.query, req.user);
+    const rows = await exportRows(resource, req.query, req.user);
     const filename = exportFilename(resource, format);
     res.setHeader('X-Export-Count', String(rows.length));
     res.setHeader(
@@ -300,58 +305,58 @@ router.get('/:key/export', async (req, res, next) => {
 
 /* ------------------------------------------------------------------- CRUD */
 
-router.get('/:key', (req, res, next) => {
+router.get('/:key', async (req, res, next) => {
   try {
     const resource = resourceOrThrow(req.params.key);
     assertRead(resource, req.user);
-    res.json(queryPage(resource, req.query, req.user));
+    res.json(await queryPage(resource, req.query, req.user));
   } catch (error) {
     next(error);
   }
 });
 
-router.post('/:key', (req, res, next) => {
+router.post('/:key', async (req, res, next) => {
   try {
     const resource = resourceOrThrow(req.params.key);
-    const record = createRecord(resource, req.body || {}, req.user);
+    const record = await createRecord(resource, req.body || {}, req.user);
     res.status(201).json(record);
   } catch (error) {
     next(error);
   }
 });
 
-router.get('/:key/:id', (req, res, next) => {
+router.get('/:key/:id', async (req, res, next) => {
   try {
     const resource = resourceOrThrow(req.params.key);
     assertRead(resource, req.user);
-    res.json(getRecord(resource, req.params.id, req.user));
+    res.json(await getRecord(resource, req.params.id, req.user));
   } catch (error) {
     next(error);
   }
 });
 
-router.put('/:key/:id', (req, res, next) => {
+router.put('/:key/:id', async (req, res, next) => {
   try {
     const resource = resourceOrThrow(req.params.key);
-    res.json(updateRecord(resource, req.params.id, req.body || {}, req.user));
+    res.json(await updateRecord(resource, req.params.id, req.body || {}, req.user));
   } catch (error) {
     next(error);
   }
 });
 
-router.delete('/:key/:id', (req, res, next) => {
+router.delete('/:key/:id', async (req, res, next) => {
   try {
     const resource = resourceOrThrow(req.params.key);
-    res.json(archiveRecord(resource, req.params.id, req.user));
+    res.json(await archiveRecord(resource, req.params.id, req.user));
   } catch (error) {
     next(error);
   }
 });
 
-router.post('/:key/:id/restore', (req, res, next) => {
+router.post('/:key/:id/restore', async (req, res, next) => {
   try {
     const resource = resourceOrThrow(req.params.key);
-    res.json(restoreRecord(resource, req.params.id, req.user));
+    res.json(await restoreRecord(resource, req.params.id, req.user));
   } catch (error) {
     next(error);
   }

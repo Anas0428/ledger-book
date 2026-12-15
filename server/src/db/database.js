@@ -1,43 +1,116 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import Database from 'better-sqlite3';
-import { DB_PATH, ensureDataDirs } from '../config.js';
+import { fileURLToPath } from 'node:url';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import pg from 'pg';
 
-const schemaPath = new URL('./schema.sql', import.meta.url);
-const schema = fs.readFileSync(schemaPath, 'utf8');
+const { Pool, types } = pg;
 
-let db = null;
+// COUNT(*)/SUM() over integer columns return int8; expose them as JS numbers.
+types.setTypeParser(20, (value) => (value === null ? null : Number(value)));
 
-export function openDb(file = DB_PATH) {
-  if (db) return db;
-  ensureDataDirs();
-  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
-  db = new Database(file);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-  db.pragma('busy_timeout = 5000');
-  db.pragma('synchronous = NORMAL');
-  db.exec(schema);
+const als = new AsyncLocalStorage();
+let pool = null;
+
+function connectionString() {
+  return process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || null;
+}
+
+export function getPool() {
+  if (!pool) {
+    const raw = connectionString();
+    if (!raw) throw new Error('DATABASE_URL is not configured.');
+    // node-postgres does not support channel_binding; ssl is enforced below.
+    const url = new URL(raw);
+    url.search = '';
+    pool = new Pool({
+      connectionString: url.toString(),
+      ssl: { rejectUnauthorized: false },
+      max: Number(process.env.PGPOOL_MAX || 5),
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 10_000,
+    });
+  }
+  return pool;
+}
+
+/** Convert SQLite-style `?` placeholders to pg `$n` parameters. */
+function toPg(sql) {
+  let i = 0;
+  return sql.replace(/\?/g, () => `$${++i}`);
+}
+
+function runner() {
+  return als.getStore() || getPool();
+}
+
+const db = {
+  prepare(sql) {
+    const text = toPg(sql);
+    return {
+      get: async (...args) => (await runner().query(text, args)).rows[0],
+      all: async (...args) => (await runner().query(text, args)).rows,
+      run: async (...args) => {
+        const result = await runner().query(text, args);
+        return { changes: result.rowCount, lastInsertRowid: result.rows[0]?.id };
+      },
+    };
+  },
+  async exec(sql) {
+    for (const statement of String(sql).split(';').map((s) => s.trim()).filter(Boolean)) {
+      await runner().query(statement, []);
+    }
+  },
+};
+
+export function getDb() {
   return db;
 }
 
-export function getDb() {
-  return db || openDb();
+export function openDb() {
+  getPool();
+  return db;
 }
 
-export function closeDb() {
-  if (!db) return;
+export async function closeDb() {
+  if (!pool) return;
+  await pool.end();
+  pool = null;
+}
+
+export async function tx(fn) {
+  const client = await getPool().connect();
   try {
-    db.pragma('wal_checkpoint(TRUNCATE)');
-  } catch {
-    /* best effort */
+    await client.query('BEGIN');
+    const result = await als.run(client, () => fn());
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      /* connection may already be broken */
+    }
+    throw error;
+  } finally {
+    client.release();
   }
-  db.close();
-  db = null;
 }
 
-export function tx(fn) {
-  return getDb().transaction(fn)();
+let schemaPromise = null;
+
+/** Apply schema.pg.sql once per process. All statements are idempotent. */
+export function ensureSchema() {
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      const schemaPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'schema.pg.sql');
+      await db.exec(fs.readFileSync(schemaPath, 'utf8'));
+    })();
+    schemaPromise.catch(() => {
+      schemaPromise = null;
+    });
+  }
+  return schemaPromise;
 }
 
 export function nowIso() {

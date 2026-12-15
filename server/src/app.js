@@ -61,8 +61,8 @@ export function createApp() {
 
   if (fs.existsSync(WEB_DIST)) {
     app.use(express.static(WEB_DIST, { index: false, maxAge: '1h' }));
-    app.get('*', (req, res, next) => {
-      if (req.path.startsWith('/api')) return next();
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api')) return next();
       res.sendFile(path.join(WEB_DIST, 'index.html'));
     });
   } else {

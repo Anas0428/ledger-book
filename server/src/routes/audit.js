@@ -21,20 +21,22 @@ function parseEvent(row) {
   return { ...row, before, after, action_label: actionLabel(row.action) };
 }
 
-router.get('/', requirePermission('audit.read'), (req, res, next) => {
+router.get('/', requirePermission('audit.read'), async (req, res, next) => {
   try {
-    const result = listAuditEvents(req.query);
+    const result = await listAuditEvents(req.query);
+    const db = getDb();
+    const [entities, actions, actors] = await Promise.all([
+      db.prepare('SELECT DISTINCT entity FROM audit_events ORDER BY entity').all(),
+      db.prepare('SELECT DISTINCT action FROM audit_events ORDER BY action').all(),
+      db.prepare('SELECT DISTINCT actor_id, actor_name FROM audit_events WHERE actor_id IS NOT NULL ORDER BY actor_name').all(),
+    ]);
     res.json({
       ...result,
       rows: result.rows.map(parseEvent),
       facets: {
-        entities: getDb().prepare('SELECT DISTINCT entity FROM audit_events ORDER BY entity').all().map((r) => r.entity),
-        actions: getDb().prepare('SELECT DISTINCT action FROM audit_events ORDER BY action').all().map((r) => r.action),
-        actors: getDb()
-          .prepare(
-            'SELECT DISTINCT actor_id, actor_name FROM audit_events WHERE actor_id IS NOT NULL ORDER BY actor_name',
-          )
-          .all(),
+        entities: entities.map((r) => r.entity),
+        actions: actions.map((r) => r.action),
+        actors,
       },
     });
   } catch (error) {
@@ -42,13 +44,13 @@ router.get('/', requirePermission('audit.read'), (req, res, next) => {
   }
 });
 
-router.get('/export', requirePermission('audit.read'), (req, res, next) => {
+router.get('/export', requirePermission('audit.read'), async (req, res, next) => {
   try {
     const collected = [];
     let page = 1;
     let total = 0;
     do {
-      const result = listAuditEvents({ ...req.query, page, pageSize: 200 });
+      const result = await listAuditEvents({ ...req.query, page, pageSize: 200 });
       total = result.total;
       collected.push(...result.rows);
       page += 1;

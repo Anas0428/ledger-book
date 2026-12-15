@@ -1,11 +1,8 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import archiver from 'archiver';
 import AdmZip from 'adm-zip';
-import Database from 'better-sqlite3';
-import { DB_PATH, DATA_DIR, DEFAULT_BACKUP_DIR, UPLOAD_DIR } from '../config.js';
-import { getDb, closeDb, openDb, nowIso, todayIso } from '../db/database.js';
+import { getDb, nowIso, todayIso, tx } from '../db/database.js';
 import { getSetting, saveSetting } from '../core/settings.js';
 import { recordAudit } from '../core/audit.js';
 import { forbidden, notFound, unprocessable } from '../core/errors.js';
@@ -13,232 +10,245 @@ import { hasPermission } from '../core/permissions.js';
 
 let running = false;
 
+// Insert order respects foreign keys for restore.
+const TABLES = [
+  'users',
+  'sessions',
+  'settings',
+  'company_profile',
+  'customer_groups',
+  'supplier_groups',
+  'locations',
+  'categories',
+  'measures',
+  'brands',
+  'banks',
+  'accounts',
+  'customers',
+  'suppliers',
+  'employees',
+  'items',
+  'stock_movements',
+  'price_history',
+  'account_movements',
+  'stock_audits',
+  'stock_audit_lines',
+  'audit_events',
+  'shortcut_links',
+  'backup_logs',
+  'uploaded_files',
+];
+
+const BYTETABLES = new Set(['uploaded_files']);
+
 function assertBackup(user, action = 'create') {
   const perm = action === 'restore' ? 'backup.restore' : action === 'create' ? 'backup.create' : 'backup.read';
   if (!hasPermission(user, perm)) throw forbidden(`You do not have permission to ${action} backups.`);
-}
-
-export function backupDestination() {
-  const custom = String(getSetting('backup.destination') || '').trim();
-  const dir = custom ? path.resolve(custom) : DEFAULT_BACKUP_DIR;
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
 }
 
 function stamp() {
   return new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19);
 }
 
-function logBackup({ filename, filePath, size, status, message, userId }) {
-  getDb()
+async function logBackup({ filename, size, status, message, userId }) {
+  await getDb()
     .prepare(
       `INSERT INTO backup_logs (filename, path, size_bytes, status, message, user_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(filename, filePath, size, status, message, userId ?? null, nowIso());
+    .run(filename, null, size, status, message, userId ?? null, nowIso());
+}
+
+async function dumpDatabase() {
+  const tables = {};
+  for (const table of TABLES) {
+    const rows = await getDb().prepare(`SELECT * FROM ${table}`).all();
+    if (BYTETABLES.has(table)) {
+      tables[table] = rows.map((row) => ({
+        ...row,
+        data: row.data == null ? null : row.data.toString('base64'),
+      }));
+    } else {
+      tables[table] = rows;
+    }
+  }
+  return tables;
+}
+
+function zipBuffer(entries) {
+  return new Promise((resolve, reject) => {
+    const archive = archiver('zip', { zlib: { level: 6 } });
+    const chunks = [];
+    archive.on('data', (chunk) => chunks.push(chunk));
+    archive.on('end', () => resolve(Buffer.concat(chunks)));
+    archive.on('warning', (err) => {
+      if (err.code !== 'ENOENT') reject(err);
+    });
+    archive.on('error', reject);
+    for (const [name, content] of Object.entries(entries)) {
+      archive.append(content, { name });
+    }
+    archive.finalize();
+  });
+}
+
+async function storeBackupFile(filename, buffer, userId) {
+  await getDb()
+    .prepare('INSERT INTO backup_files (filename, data, size_bytes, created_at, user_id) VALUES (?, ?, ?, ?, ?)')
+    .run(filename, buffer, buffer.length, nowIso(), userId ?? null);
+}
+
+async function pruneBackups() {
+  const retention = Math.max(1, Number(getSetting('backup.retention')) || 14);
+  await getDb().prepare(
+    `DELETE FROM backup_files WHERE id NOT IN (
+       SELECT id FROM backup_files ORDER BY created_at DESC, id DESC LIMIT ?
+     )`,
+  ).run(retention);
 }
 
 export async function createBackup(actor, { type = 'manual', internal = false } = {}) {
   assertBackup(actor, 'create');
   if (running && !internal) throw unprocessable('A backup operation is already running.');
   if (!internal) running = true;
-  const dir = backupDestination();
   const filename = `${type === 'safety' ? 'safety-backup' : 'backup'}-${type === 'safety' ? crypto.randomBytes(3).toString('hex') + '-' : ''}${stamp()}.zip`;
-  const filePath = path.join(dir, filename);
   try {
-    // Consistent snapshot without stopping the application.
-    const snapshot = path.join(DATA_DIR, `snapshot-${crypto.randomUUID()}.db`);
-    getDb().exec(`VACUUM INTO '${snapshot.replace(/'/g, "''")}'`);
-
+    const tables = await dumpDatabase();
     const manifest = {
       application: 'Ledger Book',
-      version: 1,
+      version: 2,
       createdAt: nowIso(),
       type,
-      database: 'ledger.db',
-      uploads: 'uploads/',
+      database: 'postgres',
+      tables: Object.keys(tables),
     };
-
-    await new Promise((resolve, reject) => {
-      const output = fs.createWriteStream(filePath);
-      const archive = archiver('zip', { zlib: { level: 6 } });
-      output.on('close', resolve);
-      output.on('error', reject);
-      archive.on('warning', (err) => {
-        if (err.code === 'ENOENT') return;
-        reject(err);
-      });
-      archive.on('error', reject);
-      archive.pipe(output);
-      archive.file(snapshot, { name: 'ledger.db' });
-      archive.directory(UPLOAD_DIR, 'uploads');
-      archive.append(JSON.stringify(manifest, null, 2), { name: 'manifest.json' });
-      archive.finalize();
+    const buffer = await zipBuffer({
+      'ledger.json': JSON.stringify({ manifest, tables }),
+      'manifest.json': JSON.stringify(manifest, null, 2),
     });
 
-    fs.rmSync(snapshot, { force: true });
-
-    const zip = new AdmZip(filePath);
+    const zip = new AdmZip(buffer);
     const names = zip.getEntries().map((e) => e.entryName);
-    if (!names.includes('ledger.db')) throw new Error('Backup verification failed: database file missing');
+    if (!names.includes('ledger.json')) throw new Error('Backup verification failed: archive missing data');
 
-    const size = fs.statSync(filePath).size;
-    logBackup({ filename, filePath, size, status: 'success', message: 'Backup verified', userId: actor.id });
+    await storeBackupFile(filename, buffer, actor.id);
+    await logBackup({ filename, size: buffer.length, status: 'success', message: 'Backup verified', userId: actor.id });
+    await pruneBackups();
 
-    const retention = Math.max(1, Number(getSetting('backup.retention')) || 14);
-    const files = fs
-      .readdirSync(dir)
-      .filter((f) => /^backup-.*\.zip$/.test(f))
-      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
-      .sort((a, b) => b.t - a.t);
-    for (const old of files.slice(retention)) {
-      try {
-        fs.rmSync(path.join(dir, old.f), { force: true });
-      } catch {
-        /* retention is best effort */
-      }
-    }
-
-    recordAudit({
+    await recordAudit({
       actor,
       entity: 'backup',
       recordId: filename,
       action: 'backup',
-      after: { filename, size_bytes: size, type },
+      after: { filename, size_bytes: buffer.length, type },
     });
-    return { filename, path: filePath, size, entries: names.length, type };
+    return { filename, size: buffer.length, entries: names.length, type };
   } catch (error) {
     try {
-      logBackup({ filename, filePath, size: 0, status: 'failed', message: error.message, userId: actor.id });
+      await logBackup({ filename, size: 0, status: 'failed', message: error.message, userId: actor.id });
     } catch {
       /* ignore logging failure */
     }
-    if (fs.existsSync(filePath)) fs.rmSync(filePath, { force: true });
     throw error;
   } finally {
     if (!internal) running = false;
   }
 }
 
-export function listBackups(user) {
+export async function listBackups(user) {
   assertBackup(user, 'read');
-  const dir = backupDestination();
-  const backups = fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith('.zip'))
-    .map((filename) => {
-      const filePath = path.join(dir, filename);
-      const stat = fs.statSync(filePath);
-      return {
-        filename,
-        size_bytes: stat.size,
-        created_at: new Date(stat.mtimeMs).toISOString(),
-        type: filename.startsWith('safety-backup') ? 'safety' : 'backup',
-      };
-    })
-    .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-  return { directory: dir, backups };
-}
-
-function copyDir(source, target) {
-  if (!fs.existsSync(source)) return;
-  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
-    const src = path.join(source, entry.name);
-    const dest = path.join(target, entry.name);
-    if (entry.isDirectory()) {
-      fs.mkdirSync(dest, { recursive: true });
-      copyDir(src, dest);
-    } else {
-      fs.copyFileSync(src, dest);
-    }
-  }
+  const rows = await getDb()
+    .prepare('SELECT filename, size_bytes, created_at FROM backup_files ORDER BY created_at DESC, id DESC')
+    .all();
+  const backups = rows.map((row) => ({
+    filename: row.filename,
+    size_bytes: Number(row.size_bytes),
+    created_at: row.created_at,
+    type: row.filename.startsWith('safety-backup') ? 'safety' : 'backup',
+  }));
+  return { directory: 'PostgreSQL (Neon)', backups };
 }
 
 export async function restoreBackup(filename, actor) {
   assertBackup(actor, 'restore');
   if (running) throw unprocessable('Another backup or restore operation is running.');
-  const dir = backupDestination();
   const safe = path.basename(String(filename || ''));
   if (safe !== String(filename || '') || !/\.zip$/i.test(safe)) {
     throw unprocessable('Select a valid backup file.');
   }
-  const zipPath = path.join(dir, safe);
-  if (!fs.existsSync(zipPath)) throw notFound('Backup file not found');
+  const stored = await getDb().prepare('SELECT data FROM backup_files WHERE filename = ?').get(safe);
+  if (!stored) throw notFound('Backup file not found');
 
-  const zip = new AdmZip(zipPath);
-  const entries = zip.getEntries().map((e) => e.entryName);
-  if (!entries.includes('ledger.db')) throw unprocessable('The backup does not contain a Ledger Book database.');
+  const zip = new AdmZip(stored.data);
+  const entry = zip.getEntry('ledger.json');
+  if (!entry) throw unprocessable('The backup does not contain a Ledger Book database.');
+  const payload = JSON.parse(entry.getData().toString('utf8'));
+  const tables = payload?.tables;
+  if (!tables || typeof tables !== 'object' || !Array.isArray(tables.users)) {
+    throw unprocessable('The backup file is not a valid Ledger Book backup.');
+  }
 
-  const tempDir = path.join(DATA_DIR, `restore-${Date.now()}`);
-  let safetyFile = null;
   running = true;
   try {
-    zip.extractAllTo(tempDir, true);
-    const restoredDb = path.join(tempDir, 'ledger.db');
+    const safetyFile = await createBackup(actor, { type: 'safety', internal: true });
 
-    const probe = new Database(restoredDb, { readonly: true });
-    try {
-      const integrity = probe.pragma('integrity_check', { simple: true });
-      if (integrity !== 'ok') throw new Error('Database integrity check failed');
-      const users = probe.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='users'").get();
-      if (!users) throw new Error('Backup database is not a Ledger Book database');
-    } finally {
-      probe.close();
-    }
+    await tx(async () => {
+      // Truncate everything except backup_files, then reload rows in FK order.
+      const targets = TABLES.filter((t) => t !== 'backup_files');
+      await getDb().prepare(`TRUNCATE TABLE ${targets.join(', ')} RESTART IDENTITY CASCADE`).run();
+      for (const table of targets) {
+        const rows = tables[table];
+        if (!Array.isArray(rows) || !rows.length) continue;
+        for (const row of rows) {
+          const keys = Object.keys(row);
+          const values = keys.map((k) => {
+            if (BYTETABLES.has(table) && k === 'data' && typeof row[k] === 'string') {
+              return Buffer.from(row[k], 'base64');
+            }
+            return row[k];
+          });
+          await getDb()
+            .prepare(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`)
+            .run(...values);
+        }
+      }
+      // Restored rows carry explicit ids; advance each serial sequence past
+      // the max id so subsequent inserts do not collide.
+      const idTables = await getDb()
+        .prepare(
+          `SELECT table_name AS name FROM information_schema.columns
+           WHERE table_schema = 'public' AND column_name = 'id'`,
+        )
+        .all();
+      const idSet = new Set(idTables.map((r) => r.name));
+      for (const table of targets) {
+        if (!idSet.has(table)) continue;
+        await getDb().prepare(
+          `SELECT setval(s.seq,
+             GREATEST(COALESCE((SELECT MAX(id) FROM ${table}), 1), 1),
+             (SELECT COUNT(*) > 0 FROM ${table}))
+           FROM (SELECT pg_get_serial_sequence('${table}', 'id') AS seq) s
+           WHERE s.seq IS NOT NULL`,
+        ).run();
+      }
+      await getDb().prepare('DELETE FROM sessions').run();
+    });
 
-    // Safety copy of the current state before replacement (NFR-BKP-006).
-    safetyFile = await createBackup(actor, { type: 'safety', internal: true });
-
-    closeDb();
-    fs.copyFileSync(DB_PATH, `${DB_PATH}.before-restore`);
-    fs.copyFileSync(restoredDb, DB_PATH);
-    for (const suffix of ['-wal', '-shm']) {
-      fs.rmSync(`${DB_PATH}${suffix}`, { force: true });
-    }
-    if (fs.existsSync(path.join(tempDir, 'uploads'))) {
-      fs.rmSync(UPLOAD_DIR, { recursive: true, force: true });
-      fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-      copyDir(path.join(tempDir, 'uploads'), UPLOAD_DIR);
-    }
-
-    openDb();
-    const integrity = getDb().pragma('integrity_check', { simple: true });
-    if (integrity !== 'ok') throw new Error('Restored database failed the integrity check');
-    getDb().prepare('DELETE FROM sessions').run();
-    recordAudit({
+    await recordAudit({
       actor,
       entity: 'backup',
       recordId: safe,
       action: 'restore',
       after: { filename: safe, safety_backup: safetyFile.filename },
     });
-    fs.rmSync(tempDir, { recursive: true, force: true });
-    fs.rmSync(`${DB_PATH}.before-restore`, { force: true });
     return {
       ok: true,
       message: 'Backup restored. All sessions were signed out; sign in again.',
       safety_backup: safetyFile.filename,
       signed_out: true,
     };
-  } catch (error) {
-    try {
-      closeDb();
-      if (fs.existsSync(`${DB_PATH}.before-restore`)) {
-        fs.copyFileSync(`${DB_PATH}.before-restore`, DB_PATH);
-        for (const suffix of ['-wal', '-shm']) fs.rmSync(`${DB_PATH}${suffix}`, { force: true });
-      }
-      openDb();
-    } catch {
-      /* recovery is best effort; the safety zip remains available */
-    }
-    throw error;
   } finally {
     running = false;
-    try {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    } catch {
-      /* ignore */
-    }
   }
 }
 
@@ -249,6 +259,6 @@ export async function maybeRunAutoBackup(actor = { id: null, username: 'system',
   if (now.getHours() < hour) return null;
   if (getSetting('backup.last_run') === todayIso()) return null;
   const result = await createBackup(actor, { type: 'auto' });
-  saveSetting('backup.last_run', todayIso(), actor.id);
+  await saveSetting('backup.last_run', todayIso(), actor.id);
   return result;
 }

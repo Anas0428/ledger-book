@@ -10,8 +10,11 @@ export function errorHandler(err, req, res, _next) {
     if (err.fields) body.fields = err.fields;
     return res.status(err.status).json(body);
   }
-  if (err?.code === 'SQLITE_CONSTRAINT_UNIQUE' || err?.code === 'SQLITE_CONSTRAINT') {
+  if (err?.code === '23505') {
     return res.status(409).json({ error: 'A record with these values already exists.' });
+  }
+  if (err?.code === '23503' || err?.code === '23502') {
+    return res.status(422).json({ error: 'The record references data that does not exist or is incomplete.' });
   }
   if (err?.code === 'LIMIT_FILE_SIZE') {
     return res.status(413).json({ error: 'The selected file is larger than the 5 MB limit.' });

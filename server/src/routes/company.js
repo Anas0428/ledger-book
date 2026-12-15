@@ -3,8 +3,7 @@ import { getDb, nowIso, tx } from '../db/database.js';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../core/audit.js';
 import { unprocessable } from '../core/errors.js';
-import { EMAIL_RE, isValidDate } from '../core/validation.js';
-import { toMinor, fromMinor } from '../core/money.js';
+import { EMAIL_RE } from '../core/validation.js';
 import { hasPermission } from '../core/permissions.js';
 
 const router = express.Router();
@@ -23,15 +22,19 @@ const TEXT_LIMITS = {
   logo_path: 250,
 };
 
-router.get('/', (req, res) => {
-  const row = getDb().prepare('SELECT * FROM company_profile WHERE id = 1').get();
-  res.json({ company: row, can_edit: hasPermission(req.user, 'company.write') });
+router.get('/', async (req, res, next) => {
+  try {
+    const row = await getDb().prepare('SELECT * FROM company_profile WHERE id = 1').get();
+    res.json({ company: row, can_edit: hasPermission(req.user, 'company.write') });
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.put('/', requirePermission('company.write'), (req, res, next) => {
+router.put('/', requirePermission('company.write'), async (req, res, next) => {
   try {
     const db = getDb();
-    const before = db.prepare('SELECT * FROM company_profile WHERE id = 1').get();
+    const before = await db.prepare('SELECT * FROM company_profile WHERE id = 1').get();
     const payload = req.body || {};
     const errors = {};
     const data = {};
@@ -71,14 +74,14 @@ router.put('/', requirePermission('company.write'), (req, res, next) => {
 
     const columns = Object.keys(data);
     if (columns.length) {
-      tx(() => {
-        db.prepare(
+      await tx(async () => {
+        await db.prepare(
           `UPDATE company_profile SET ${columns.map((c) => `${c} = ?`).join(', ')}, updated_at = ?, updated_by = ? WHERE id = 1`,
         ).run(...columns.map((c) => data[c]), nowIso(), req.user.id);
       });
     }
-    const after = db.prepare('SELECT * FROM company_profile WHERE id = 1').get();
-    recordAudit({
+    const after = await db.prepare('SELECT * FROM company_profile WHERE id = 1').get();
+    await recordAudit({
       actor: req.user,
       entity: 'company_profile',
       recordId: 1,

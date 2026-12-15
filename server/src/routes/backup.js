@@ -6,10 +6,10 @@ import { getDb } from '../db/database.js';
 
 const router = express.Router();
 
-router.get('/', requirePermission('backup.read'), (req, res, next) => {
+router.get('/', requirePermission('backup.read'), async (req, res, next) => {
   try {
-    const data = listBackups(req.user);
-    const logs = getDb()
+    const data = await listBackups(req.user);
+    const logs = await getDb()
       .prepare('SELECT * FROM backup_logs ORDER BY created_at DESC, id DESC LIMIT 20')
       .all();
     res.json({ ...data, logs });

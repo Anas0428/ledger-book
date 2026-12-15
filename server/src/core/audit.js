@@ -34,7 +34,7 @@ function clean(value) {
 }
 
 /** Append an immutable audit event. */
-export function recordAudit({
+export async function recordAudit({
   actor = null,
   entity,
   recordId = null,
@@ -43,10 +43,8 @@ export function recordAudit({
   after = null,
   reason = null,
   at = new Date().toISOString(),
-  db = null,
 }) {
-  const conn = db || getDb();
-  conn
+  await getDb()
     .prepare(
       `INSERT INTO audit_events
          (actor_id, actor_name, at, entity, record_id, action, before_json, after_json, reason)
@@ -65,7 +63,7 @@ export function recordAudit({
     );
 }
 
-export function listAuditEvents(filters = {}) {
+export async function listAuditEvents(filters = {}) {
   const db = getDb();
   const where = [];
   const args = [];
@@ -97,8 +95,8 @@ export function listAuditEvents(filters = {}) {
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const page = Math.max(1, Number(filters.page) || 1);
   const pageSize = Math.min(200, Math.max(1, Number(filters.pageSize) || 50));
-  const total = db.prepare(`SELECT COUNT(*) AS n FROM audit_events ${whereSql}`).get(...args).n;
-  const rows = db
+  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM audit_events ${whereSql}`).get(...args)).n;
+  const rows = await db
     .prepare(
       `SELECT * FROM audit_events ${whereSql}
        ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`,

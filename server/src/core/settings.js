@@ -140,26 +140,50 @@ export const SETTING_DEFS = [
 export const SETTING_MAP = new Map(SETTING_DEFS.map((s) => [s.key, s]));
 const CACHE_TTL_MS = 1000;
 let cache = { at: 0, values: null };
+let inflight = null;
 
-export function readAllSettings() {
-  const now = Date.now();
-  if (cache.values && now - cache.at < CACHE_TTL_MS) return cache.values;
-  const rows = getDb().prepare('SELECT key, value FROM settings').all();
+function defaults() {
   const values = {};
   for (const def of SETTING_DEFS) values[def.key] = def.default;
-  for (const row of rows) {
-    try {
-      values[row.key] = JSON.parse(row.value);
-    } catch {
-      values[row.key] = row.value;
-    }
-  }
-  cache = { at: now, values };
   return values;
 }
 
+/**
+ * Load settings from Postgres into the in-memory cache. Called by the auth
+ * middleware on each request (TTL-guarded) so synchronous readers always see
+ * fresh values.
+ */
+export async function warmSettings() {
+  const now = Date.now();
+  if (cache.values && now - cache.at < CACHE_TTL_MS) return cache.values;
+  if (inflight) return inflight;
+  inflight = (async () => {
+    try {
+      const rows = await getDb().prepare('SELECT key, value FROM settings').all();
+      const values = defaults();
+      for (const row of rows) {
+        try {
+          values[row.key] = JSON.parse(row.value);
+        } catch {
+          values[row.key] = row.value;
+        }
+      }
+      cache = { at: Date.now(), values };
+      return values;
+    } finally {
+      inflight = null;
+    }
+  })();
+  return inflight;
+}
+
+export async function readAllSettings() {
+  return warmSettings();
+}
+
+/** Synchronous read of the warm cache; falls back to defaults if cold. */
 export function getSetting(key) {
-  const values = readAllSettings();
+  const values = cache.values || defaults();
   return values[key] ?? SETTING_MAP.get(key)?.default;
 }
 
@@ -167,10 +191,10 @@ export function invalidateSettingsCache() {
   cache = { at: 0, values: null };
 }
 
-export function saveSetting(key, value, userId) {
+export async function saveSetting(key, value, userId) {
   const def = SETTING_MAP.get(key);
   if (!def) throw new Error(`Unknown setting: ${key}`);
-  getDb()
+  await getDb()
     .prepare(
       `INSERT INTO settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value,

@@ -10,14 +10,15 @@ import { accountOpeningMovement, adjustOpeningBalance } from './accountService.j
 const columnCache = new Map();
 const NUMERIC_TYPES = new Set(['money', 'qty', 'percent']);
 
-export function tableColumns(table) {
+export async function tableColumns(table) {
   if (columnCache.has(table)) return columnCache.get(table);
-  const cols = new Set(
-    getDb()
-      .prepare(`PRAGMA table_info(${table})`)
-      .all()
-      .map((c) => c.name),
-  );
+  const rows = await getDb()
+    .prepare(
+      `SELECT column_name AS name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = ?`,
+    )
+    .all(table);
+  const cols = new Set(rows.map((c) => c.name));
   columnCache.set(table, cols);
   return cols;
 }
@@ -147,12 +148,12 @@ export function buildFilters(resource, params = {}) {
   const to = params.to || params.date_to;
   const dateColumn = resource.dateField || 'created_at';
   if (from) {
-    where.push(`date(t.${dateColumn}) >= date(?)`);
-    args.push(String(from));
+    where.push(`substr(t.${dateColumn}, 1, 10) >= ?`);
+    args.push(String(from).slice(0, 10));
   }
   if (to) {
-    where.push(`date(t.${dateColumn}) <= date(?)`);
-    args.push(String(to));
+    where.push(`substr(t.${dateColumn}, 1, 10) <= ?`);
+    args.push(String(to).slice(0, 10));
   }
 
   return { where, args };
@@ -165,11 +166,11 @@ function buildSelect(resource, { count = false } = {}) {
   return sql;
 }
 
-export function queryPage(resource, params, user) {
+export async function queryPage(resource, params, user) {
   const db = getDb();
   const { where, args } = buildFilters(resource, params);
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const total = db.prepare(`${buildSelect(resource, { count: true })} ${whereSql}`).get(...args).n;
+  const total = (await db.prepare(`${buildSelect(resource, { count: true })} ${whereSql}`).get(...args)).n;
 
   const pageSize = Math.min(200, Math.max(1, Number(params.pageSize || params.page_size) || resource.pageSize));
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -178,26 +179,26 @@ export function queryPage(resource, params, user) {
   const sort = sortable.includes(params.sort) ? params.sort : resource.defaultSort;
   const dir = String(params.dir || resource.defaultDir || 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
 
-  const rows = db
+  const rows = (await db
     .prepare(`${buildSelect(resource)} ${whereSql} ORDER BY t.${sort} ${dir}, t.id ${dir} LIMIT ? OFFSET ?`)
-    .all(...args, pageSize, (page - 1) * pageSize)
+    .all(...args, pageSize, (page - 1) * pageSize))
     .map((row) => decorateRow(resource, row, user));
 
   return { rows, total, page, pageSize, pages, sort, dir: dir.toLowerCase() };
 }
 
-export function getRecord(resource, id, user) {
+export async function getRecord(resource, id, user) {
   const { joins, labels } = refJoins(resource);
   const select = ['t.*', ...labels].join(', ');
-  const row = getDb()
+  const row = await getDb()
     .prepare(`SELECT ${select} FROM ${resource.table} t ${joins.join(' ')} WHERE t.id = ?`)
     .get(Number(id));
   if (!row) throw notFound(`${resource.singular} not found`);
   return decorateRow(resource, row, user);
 }
 
-export function rawRecord(resource, id) {
-  const row = getDb().prepare(`SELECT * FROM ${resource.table} WHERE id = ?`).get(Number(id));
+export async function rawRecord(resource, id) {
+  const row = await getDb().prepare(`SELECT * FROM ${resource.table} WHERE id = ?`).get(Number(id));
   if (!row) throw notFound(`${resource.singular} not found`);
   return row;
 }
@@ -252,13 +253,13 @@ export function validatePayload(resource, payload, { user, existing = null }) {
   return { data, extras };
 }
 
-export function checkUnique(resource, data, existingId = null) {
+export async function checkUnique(resource, data, existingId = null) {
   const db = getDb();
   const errors = {};
   for (const rule of resource.unique || []) {
     const value = data[rule.field];
     if (isBlank(value)) continue;
-    const row = db
+    const row = await db
       .prepare(
         `SELECT id FROM ${resource.table}
          WHERE lower(trim(${rule.field})) = lower(trim(?)) AND id <> ?`,
@@ -279,7 +280,7 @@ export function checkUnique(resource, data, existingId = null) {
       args.push(data[field] ?? '');
     }
     args.push(existingId || 0);
-    const row = db
+    const row = await db
       .prepare(`SELECT id FROM ${resource.table} WHERE ${clauses.join(' AND ')} AND id <> ?`)
       .get(...args);
     if (row) errors[rule.fields[0]] = `${rule.label} already exists.`;
@@ -287,8 +288,8 @@ export function checkUnique(resource, data, existingId = null) {
   if (Object.keys(errors).length) throw conflict('A record with these values already exists.', errors);
 }
 
-function writeAudit(actor, resource, recordId, action, before, after, reason = null) {
-  recordAudit({
+async function writeAudit(actor, resource, recordId, action, before, after, reason = null) {
+  await recordAudit({
     actor,
     entity: resource.table,
     recordId,
@@ -299,7 +300,7 @@ function writeAudit(actor, resource, recordId, action, before, after, reason = n
   });
 }
 
-export function createRecord(resource, payload, user) {
+export async function createRecord(resource, payload, user) {
   assertWrite(resource, user);
   const { data, extras } = validatePayload(resource, payload, { user });
   if (resource.table === 'items' && data.sale_price !== null && data.sale_price !== undefined) {
@@ -320,24 +321,24 @@ export function createRecord(resource, payload, user) {
       }
     }
   }
-  checkUnique(resource, data);
-  const cols = tableColumns(resource.table);
+  await checkUnique(resource, data);
+  const cols = await tableColumns(resource.table);
   const now = nowIso();
   if (cols.has('created_at')) data.created_at = now;
   if (cols.has('created_by')) data.created_by = user.id;
   if (cols.has('updated_at')) data.updated_at = now;
   if (cols.has('updated_by')) data.updated_by = user.id;
 
-  const id = tx(() => {
+  const id = await tx(async () => {
     const keys = Object.keys(data);
     const placeholders = keys.map(() => '?').join(', ');
-    const info = getDb()
-      .prepare(`INSERT INTO ${resource.table} (${keys.join(', ')}) VALUES (${placeholders})`)
-      .run(...keys.map((k) => data[k]));
-    const newId = Number(info.lastInsertRowid);
+    const inserted = await getDb()
+      .prepare(`INSERT INTO ${resource.table} (${keys.join(', ')}) VALUES (${placeholders}) RETURNING id`)
+      .get(...keys.map((k) => data[k]));
+    const newId = Number(inserted.id);
 
     if (resource.table === 'accounts' && Number(data.opening_balance || 0) > 0) {
-      accountOpeningMovement(
+      await accountOpeningMovement(
         { id: newId, classification: data.classification || 'Asset' },
         Number(data.opening_balance),
         user,
@@ -348,7 +349,7 @@ export function createRecord(resource, payload, user) {
     if (resource.table === 'items') {
       const opening = Number(extras.opening_qty || 0);
       if (opening > 0) {
-        insertStockMovement({
+        await insertStockMovement({
           itemId: newId,
           qtyChange: opening,
           source: 'opening',
@@ -356,28 +357,28 @@ export function createRecord(resource, payload, user) {
           userId: user.id,
           at: now,
         });
-        getDb().prepare('UPDATE items SET stock_qty = ? WHERE id = ?').run(opening, newId);
+        await getDb().prepare('UPDATE items SET stock_qty = ? WHERE id = ?').run(opening, newId);
       }
       if (isBlank(data.barcode)) {
         const barcode = `LB${String(newId).padStart(10, '0')}`;
-        getDb().prepare('UPDATE items SET barcode = ? WHERE id = ?').run(barcode, newId);
+        await getDb().prepare('UPDATE items SET barcode = ? WHERE id = ?').run(barcode, newId);
       }
     }
 
-    const after = getDb().prepare(`SELECT * FROM ${resource.table} WHERE id = ?`).get(newId);
-    writeAudit(user, resource, newId, 'create', null, after);
+    const after = await getDb().prepare(`SELECT * FROM ${resource.table} WHERE id = ?`).get(newId);
+    await writeAudit(user, resource, newId, 'create', null, after);
     return newId;
   });
 
   return getRecord(resource, id, user);
 }
 
-export function updateRecord(resource, id, payload, user) {
+export async function updateRecord(resource, id, payload, user) {
   assertWrite(resource, user);
-  const before = rawRecord(resource, id);
+  const before = await rawRecord(resource, id);
   const { data } = validatePayload(resource, payload, { user, existing: before });
-  checkUnique(resource, { ...before, ...data }, Number(id));
-  const cols = tableColumns(resource.table);
+  await checkUnique(resource, { ...before, ...data }, Number(id));
+  const cols = await tableColumns(resource.table);
   const now = nowIso();
   if (cols.has('updated_at')) data.updated_at = now;
   if (cols.has('updated_by')) data.updated_by = user.id;
@@ -405,18 +406,18 @@ export function updateRecord(resource, id, payload, user) {
     }
   }
 
-  tx(() => {
+  await tx(async () => {
     const keys = Object.keys(data).filter((k) => cols.has(k));
     if (keys.length) {
       const assignments = keys.map((k) => `${k} = ?`).join(', ');
-      getDb()
+      await getDb()
         .prepare(`UPDATE ${resource.table} SET ${assignments} WHERE id = ?`)
         .run(...keys.map((k) => data[k]), Number(id));
     }
-    const after = getDb().prepare(`SELECT * FROM ${resource.table} WHERE id = ?`).get(Number(id));
+    const after = await getDb().prepare(`SELECT * FROM ${resource.table} WHERE id = ?`).get(Number(id));
 
     if (resource.table === 'accounts' && before.opening_balance !== after.opening_balance) {
-      adjustOpeningBalance(after, before.opening_balance, after.opening_balance, user, now);
+      await adjustOpeningBalance(after, before.opening_balance, after.opening_balance, user, now);
     }
 
     if (resource.table === 'items') {
@@ -425,7 +426,7 @@ export function updateRecord(resource, id, payload, user) {
       if (changed) {
         const beforePrices = Object.fromEntries(priceFields.map((f) => [f, before[f]]));
         const afterPrices = Object.fromEntries(priceFields.map((f) => [f, after[f]]));
-        getDb()
+        await getDb()
           .prepare(
             `INSERT INTO price_history (item_id, before_json, after_json, reason, user_id, created_at)
              VALUES (?, ?, ?, ?, ?, ?)`,
@@ -441,94 +442,94 @@ export function updateRecord(resource, id, payload, user) {
       }
     }
 
-    writeAudit(user, resource, id, 'update', before, after, overrideReason);
+    await writeAudit(user, resource, id, 'update', before, after, overrideReason);
   });
 
   return getRecord(resource, id, user);
 }
 
-export function archiveRecord(resource, id, user) {
+export async function archiveRecord(resource, id, user) {
   assertWrite(resource, user);
   if (!resource.archiveColumn) throw unprocessable('This record type cannot be archived.');
-  const before = rawRecord(resource, id);
+  const before = await rawRecord(resource, id);
   if (!before[resource.archiveColumn]) return getRecord(resource, id, user);
-  tx(() => {
-    getDb()
+  await tx(async () => {
+    await getDb()
       .prepare(`UPDATE ${resource.table} SET ${resource.archiveColumn} = 0 WHERE id = ?`)
       .run(Number(id));
-    const after = getDb().prepare(`SELECT * FROM ${resource.table} WHERE id = ?`).get(Number(id));
-    writeAudit(user, resource, id, 'archive', before, after);
+    const after = await getDb().prepare(`SELECT * FROM ${resource.table} WHERE id = ?`).get(Number(id));
+    await writeAudit(user, resource, id, 'archive', before, after);
   });
   return getRecord(resource, id, user);
 }
 
-export function restoreRecord(resource, id, user) {
+export async function restoreRecord(resource, id, user) {
   assertWrite(resource, user);
   if (!resource.archiveColumn) throw unprocessable('This record type cannot be restored.');
-  const before = rawRecord(resource, id);
-  tx(() => {
-    getDb()
+  const before = await rawRecord(resource, id);
+  await tx(async () => {
+    await getDb()
       .prepare(`UPDATE ${resource.table} SET ${resource.archiveColumn} = 1 WHERE id = ?`)
       .run(Number(id));
-    const after = getDb().prepare(`SELECT * FROM ${resource.table} WHERE id = ?`).get(Number(id));
-    writeAudit(user, resource, id, 'restore', before, after);
+    const after = await getDb().prepare(`SELECT * FROM ${resource.table} WHERE id = ?`).get(Number(id));
+    await writeAudit(user, resource, id, 'restore', before, after);
   });
   return getRecord(resource, id, user);
 }
 
-export function exportRows(resource, params, user) {
+export async function exportRows(resource, params, user) {
   assertRead(resource, user);
   const { where, args } = buildFilters(resource, params);
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const sortable = resource.sortable || ['id'];
   const sort = sortable.includes(params.sort) ? params.sort : resource.defaultSort;
   const dir = String(params.dir || resource.defaultDir || 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
-  return getDb()
+  return (await getDb()
     .prepare(`${buildSelect(resource)} ${whereSql} ORDER BY t.${sort} ${dir}, t.id ${dir}`)
-    .all(...args)
+    .all(...args))
     .map((row) => decorateRow(resource, row, user));
 }
 
-export function insertStockMovement({ itemId, qtyChange, source, sourceRef = null, reason = null, userId = null, at = nowIso(), db = null }) {
-  const conn = db || getDb();
-  const item = conn.prepare('SELECT stock_qty FROM items WHERE id = ?').get(Number(itemId));
+export async function insertStockMovement({ itemId, qtyChange, source, sourceRef = null, reason = null, userId = null, at = nowIso() }) {
+  const conn = getDb();
+  const item = await conn.prepare('SELECT stock_qty FROM items WHERE id = ?').get(Number(itemId));
   if (!item) throw notFound('Item not found');
   const beforeQty = item.stock_qty;
   const afterQty = beforeQty + Number(qtyChange);
   if (afterQty < 0) throw unprocessable('Stock quantity cannot become negative.');
-  const info = conn
+  const inserted = await conn
     .prepare(
       `INSERT INTO stock_movements
          (item_id, qty_change, qty_before, qty_after, source, source_ref, reason, user_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     )
-    .run(Number(itemId), Number(qtyChange), beforeQty, afterQty, source, sourceRef, reason, userId, at);
-  conn.prepare('UPDATE items SET stock_qty = ? WHERE id = ?').run(afterQty, Number(itemId));
-  return Number(info.lastInsertRowid);
+    .get(Number(itemId), Number(qtyChange), beforeQty, afterQty, source, sourceRef, reason, userId, at);
+  await conn.prepare('UPDATE items SET stock_qty = ? WHERE id = ?').run(afterQty, Number(itemId));
+  return Number(inserted.id);
 }
 
-export function getItemHistory(itemId, user) {
+export async function getItemHistory(itemId, user) {
   const db = getDb();
-  const movements = db
+  const movements = (await db
     .prepare(
       `SELECT sm.*, u.full_name AS user_name
        FROM stock_movements sm LEFT JOIN users u ON u.id = sm.user_id
        WHERE sm.item_id = ? ORDER BY sm.created_at DESC, sm.id DESC LIMIT 200`,
     )
-    .all(Number(itemId))
+    .all(Number(itemId)))
     .map((m) => ({
       ...m,
       qty_change: fromMinor(m.qty_change, 'qty'),
       qty_before: fromMinor(m.qty_before, 'qty'),
       qty_after: fromMinor(m.qty_after, 'qty'),
     }));
-  const prices = db
+  const prices = (await db
     .prepare(
       `SELECT ph.*, u.full_name AS user_name FROM price_history ph
        LEFT JOIN users u ON u.id = ph.user_id
        WHERE ph.item_id = ? ORDER BY ph.created_at DESC, ph.id DESC LIMIT 100`,
     )
-    .all(Number(itemId))
+    .all(Number(itemId)))
     .map((p) => ({
       ...p,
       before: p.before_json ? JSON.parse(p.before_json) : null,
@@ -537,9 +538,9 @@ export function getItemHistory(itemId, user) {
   return { movements, prices };
 }
 
-export function demandList(user) {
+export async function demandList(user) {
   const resource = getResource('items');
-  const rows = getDb()
+  const rows = (await getDb()
     .prepare(
       `SELECT t.*, rc.title AS category_id_label, rb.title AS brand_id_label
        FROM items t
@@ -548,12 +549,12 @@ export function demandList(user) {
        WHERE t.active = 1 AND t.min_qty > 0 AND t.stock_qty <= t.min_qty
        ORDER BY (t.stock_qty - t.min_qty) ASC, t.title ASC`,
     )
-    .all()
+    .all())
     .map((row) => decorateRow(resource, row, user));
   return rows;
 }
 
-export function referenceOptions(name, user) {
+export async function referenceOptions(name, user) {
   const ref = REFS[name];
   if (!ref) throw notFound('Unknown reference list');
   let sql = `SELECT id, ${ref.column} AS label FROM ${ref.table} WHERE active = 1`;
@@ -562,11 +563,11 @@ export function referenceOptions(name, user) {
     sql += ' AND kind = ?';
     args.push(ref.kind);
   }
-  sql += ` ORDER BY ${ref.column} COLLATE NOCASE ASC`;
+  sql += ` ORDER BY lower(${ref.column}) ASC`;
   return getDb().prepare(sql).all(...args);
 }
 
-export function createReference(name, payload, user) {
+export async function createReference(name, payload, user) {
   const ref = REFS[name];
   if (!ref) throw notFound('Unknown reference list');
   if (!ref.inline) throw forbidden('This reference list does not support inline creation.');
@@ -577,7 +578,7 @@ export function createReference(name, payload, user) {
 
   const db = getDb();
   const params = ref.kind ? [ref.kind, title] : [title];
-  const existing = db
+  const existing = await db
     .prepare(
       ref.kind
         ? `SELECT id, ${ref.column} AS label FROM ${ref.table} WHERE kind = ? AND lower(title) = lower(?)`
@@ -590,33 +591,33 @@ export function createReference(name, payload, user) {
   let id;
   if (ref.table === 'locations') {
     id = Number(
-      db
-        .prepare('INSERT INTO locations (kind, title, active, created_at) VALUES (?, ?, 1, ?)')
-        .run(ref.kind, title, now).lastInsertRowid,
+      (await db
+        .prepare('INSERT INTO locations (kind, title, active, created_at) VALUES (?, ?, 1, ?) RETURNING id')
+        .get(ref.kind, title, now)).id,
     );
   } else if (ref.table === 'customer_groups' || ref.table === 'supplier_groups') {
     id = Number(
-      db
-        .prepare(`INSERT INTO ${ref.table} (title, active, created_at) VALUES (?, 1, ?)`)
-        .run(title, now).lastInsertRowid,
+      (await db
+        .prepare(`INSERT INTO ${ref.table} (title, active, created_at) VALUES (?, 1, ?) RETURNING id`)
+        .get(title, now)).id,
     );
   } else if (ref.table === 'categories') {
     id = Number(
-      db
-        .prepare('INSERT INTO categories (title, active, created_at) VALUES (?, 1, ?)')
-        .run(title, now).lastInsertRowid,
+      (await db
+        .prepare('INSERT INTO categories (title, active, created_at) VALUES (?, 1, ?) RETURNING id')
+        .get(title, now)).id,
     );
   } else if (ref.table === 'measures' || ref.table === 'brands') {
     id = Number(
-      db
-        .prepare(`INSERT INTO ${ref.table} (title, active, created_at) VALUES (?, 1, ?)`)
-        .run(title, now).lastInsertRowid,
+      (await db
+        .prepare(`INSERT INTO ${ref.table} (title, active, created_at) VALUES (?, 1, ?) RETURNING id`)
+        .get(title, now)).id,
     );
   } else {
     throw forbidden('This reference list does not support inline creation.');
   }
 
-  recordAudit({ actor: user, entity: ref.table, recordId: id, action: 'create', after: { title } });
+  await recordAudit({ actor: user, entity: ref.table, recordId: id, action: 'create', after: { title } });
   return { id, label: title, existing: false };
 }
 
@@ -646,8 +647,8 @@ export function visibleResourceMeta(resource, user) {
   };
 }
 
-export function nextCode(prefix) {
-  const n = Number(getDb().prepare('SELECT COALESCE(MAX(id), 0) + 1 AS n FROM stock_audits').get().n);
+export async function nextCode(prefix) {
+  const n = Number((await getDb().prepare('SELECT COALESCE(MAX(id), 0) + 1 AS n FROM stock_audits').get()).n);
   return `${prefix}${String(n).padStart(6, '0')}`;
 }
 
