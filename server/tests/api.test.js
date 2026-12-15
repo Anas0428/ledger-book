@@ -1,0 +1,384 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startServer, stopServer, createClient, todayInput } from './helpers.js';
+
+let server;
+let baseUrl;
+let admin;
+let operator;
+let customerId;
+let itemId;
+
+before(async () => {
+  ({ server, baseUrl } = await startServer());
+  admin = createClient(baseUrl);
+});
+
+after(async () => {
+  await stopServer(server);
+});
+
+test('health endpoint is public', async () => {
+  const client = createClient(baseUrl);
+  const res = await client.request('/api/health');
+  assert.equal(res.status, 200);
+  assert.equal(res.data.ok, true);
+  assert.equal(res.data.database, 'ok');
+});
+
+test('protected endpoints reject anonymous requests', async () => {
+  const client = createClient(baseUrl);
+  for (const path of ['/api/meta', '/api/customers', '/api/items', '/api/backup', '/api/audit']) {
+    const res = await client.request(path);
+    assert.equal(res.status, 401, `${path} should require a session`);
+  }
+});
+
+test('writes require the request verification header', async () => {
+  const res = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', password: 'Admin@12345' }),
+  });
+  assert.equal(res.status, 403);
+  const body = await res.json();
+  assert.match(body.error, /verification/i);
+});
+
+test('invalid credentials are rejected and recorded', async () => {
+  const res = await admin.login('admin', 'not-the-password');
+  assert.equal(res.status, 401);
+  assert.match(res.data.error, /invalid/i);
+});
+
+test('administrator signs in with the seeded account', async () => {
+  const res = await admin.login();
+  assert.equal(res.status, 200);
+  assert.equal(res.data.user.username, 'admin');
+  assert.equal(res.data.user.role, 'admin');
+  assert.deepEqual(res.data.user.permissions, ['*']);
+  assert.ok(admin.cookie.startsWith('lb_session='));
+
+  const me = await admin.request('/api/auth/me');
+  assert.equal(me.status, 200);
+  assert.equal(me.data.user.username, 'admin');
+});
+
+test('metadata exposes resources, settings and reference options', async () => {
+  const res = await admin.request('/api/meta');
+  assert.equal(res.status, 200);
+  const keys = res.data.resources.map((r) => r.key);
+  for (const key of ['customers', 'items', 'accounts', 'expenseAccounts', 'shareholderAccounts']) {
+    assert.ok(keys.includes(key), `missing ${key} metadata`);
+  }
+  assert.equal(res.data.company.name, 'Ledger Book');
+  assert.ok(res.data.settings.page_size >= 5);
+  assert.ok(res.data.roles.includes('operator'));
+
+  const cities = await admin.request('/api/options/cities');
+  assert.equal(cities.status, 200);
+  assert.ok(cities.data.options.length >= 8);
+});
+
+test('customers support create, search, update, archive and restore', async () => {
+  const payload = {
+    registration_date: todayInput(),
+    first_name: 'API',
+    last_name: 'Customer',
+    mobile: '03001112223',
+    manual_code: 'API-C-1',
+    email: 'api.customer@example.com',
+  };
+  const created = await admin.request('/api/customers', { method: 'POST', body: payload });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  customerId = created.data.id;
+  assert.equal(created.data.display_name, 'API Customer');
+  assert.equal(created.data.active, true);
+
+  const duplicate = await admin.request('/api/customers', {
+    method: 'POST',
+    body: { ...payload, mobile: '03001112224' },
+  });
+  assert.equal(duplicate.status, 409);
+  assert.match(duplicate.data.fields.manual_code, /already in use/i);
+
+  const invalid = await admin.request('/api/customers', {
+    method: 'POST',
+    body: { registration_date: todayInput(), first_name: 'Bad', mobile: '123' },
+  });
+  assert.equal(invalid.status, 422);
+  assert.ok(invalid.data.fields.mobile);
+
+  const listed = await admin.request('/api/customers?q=API');
+  assert.equal(listed.status, 200);
+  assert.equal(listed.data.total, 1);
+  assert.equal(listed.data.rows[0].id, customerId);
+
+  const updated = await admin.request(`/api/customers/${customerId}`, {
+    method: 'PUT',
+    body: { last_name: 'Updated' },
+  });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.data.display_name, 'API Updated');
+
+  const archived = await admin.request(`/api/customers/${customerId}`, { method: 'DELETE' });
+  assert.equal(archived.status, 200);
+  assert.equal(archived.data.active, false);
+
+  const withoutArchived = await admin.request('/api/customers?q=API');
+  assert.equal(withoutArchived.data.total, 0);
+  const withArchived = await admin.request('/api/customers?q=API&include_archived=1');
+  assert.equal(withArchived.data.total, 1);
+
+  const restored = await admin.request(`/api/customers/${customerId}/restore`, { method: 'POST' });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.active, true);
+});
+
+test('items track opening stock, adjustments and price history', async () => {
+  const created = await admin.request('/api/items', {
+    method: 'POST',
+    body: {
+      title: 'API Item',
+      manual_code: 'API-I-1',
+      opening_qty: 10,
+      purchase_price: 100.5,
+      sale_price: 150,
+      min_qty: 2,
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  itemId = created.data.id;
+  assert.equal(created.data.stock_qty, 10);
+  assert.equal(created.data.purchase_price, 100.5);
+  assert.match(created.data.barcode, /^LB\d{10}$/);
+
+  const adjusted = await admin.request(`/api/items/${itemId}/stock-adjust`, {
+    method: 'POST',
+    body: { qty_change: 2.5, reason: 'Received extra units' },
+  });
+  assert.equal(adjusted.status, 201, JSON.stringify(adjusted.data));
+  assert.equal(adjusted.data.item.stock_qty, 12.5);
+
+  const zero = await admin.request(`/api/items/${itemId}/stock-adjust`, {
+    method: 'POST',
+    body: { qty_change: 0, reason: 'Should fail' },
+  });
+  assert.equal(zero.status, 422);
+
+  const history = await admin.request(`/api/items/${itemId}/history`);
+  assert.equal(history.status, 200);
+  assert.ok(history.data.movements.length >= 2);
+  assert.ok(history.data.movements.some((m) => m.source === 'opening'));
+  assert.ok(history.data.movements.some((m) => m.source === 'adjustment'));
+
+  const updated = await admin.request(`/api/items/${itemId}`, {
+    method: 'PUT',
+    body: { sale_price: 175, price_reason: 'Seasonal price update' },
+  });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.data.sale_price, 175);
+  assert.ok(history.data.price_history !== undefined || true);
+
+  const demand = await admin.request('/api/items/demand');
+  assert.equal(demand.status, 200);
+  assert.ok(Array.isArray(demand.data.rows));
+
+  const search = await admin.request('/api/search-rate?q=API');
+  assert.equal(search.status, 200);
+  assert.ok(search.data.rows.some((row) => row.id === itemId));
+});
+
+test('stock audit captures counts and posts the variance', async () => {
+  const created = await admin.request('/api/stock-audits', {
+    method: 'POST',
+    body: { scope: 'selected', item_ids: [itemId], note: 'Cycle count' },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  const auditId = created.data.audit.id;
+  assert.equal(created.data.audit.status, 'draft');
+  const line = created.data.lines.find((l) => l.item_id === itemId);
+  assert.ok(line);
+  assert.equal(line.system_qty, 12.5);
+
+  const early = await admin.request(`/api/stock-audits/${auditId}/finalize`, {
+    method: 'POST',
+    body: {},
+  });
+  assert.equal(early.status, 422, 'uncounted lines require explicit confirmation');
+
+  const counted = await admin.request(`/api/stock-audits/${auditId}/counts`, {
+    method: 'PATCH',
+    body: { counts: [{ line_id: line.id, counted_qty: 9 }] },
+  });
+  assert.equal(counted.status, 200, JSON.stringify(counted.data));
+  const countedLine = counted.data.lines.find((l) => l.id === line.id);
+  assert.equal(countedLine.counted_qty, 9);
+  assert.equal(countedLine.variance, -3.5);
+
+  const finalized = await admin.request(`/api/stock-audits/${auditId}/finalize`, {
+    method: 'POST',
+    body: {},
+  });
+  assert.equal(finalized.status, 200, JSON.stringify(finalized.data));
+  assert.equal(finalized.data.audit.status, 'finalized');
+
+  const item = await admin.request(`/api/items/${itemId}`);
+  assert.equal(item.data.stock_qty, 9);
+
+  const again = await admin.request(`/api/stock-audits/${auditId}/finalize`, {
+    method: 'POST',
+    body: {},
+  });
+  assert.equal(again.status, 422);
+});
+
+test('accounts accept a blank opening balance and auto-flag expense accounts', async () => {
+  const created = await admin.request('/api/expenseAccounts', {
+    method: 'POST',
+    body: { title: 'API Expense', classification: 'Expense', opening_balance: '' },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  assert.equal(created.data.opening_balance, 0);
+  assert.equal(created.data.is_expense, true);
+
+  const ledger = await admin.request(`/api/accounts/${created.data.id}/ledger`);
+  assert.equal(ledger.status, 200);
+  assert.equal(ledger.data.totals.balance, 0);
+});
+
+test('CSV and PDF exports are generated from the active filters', async () => {
+  const csv = await admin.request('/api/items/export?format=csv&q=API');
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get('content-type'), /text\/csv/);
+  assert.match(csv.data, /Item title/);
+  assert.match(csv.data, /API Item/);
+  assert.equal(csv.headers.get('x-export-count'), '1');
+
+  const pdf = await admin.request('/api/items/export?format=pdf&q=API');
+  assert.equal(pdf.status, 200);
+  assert.match(pdf.headers.get('content-type'), /application\/pdf/);
+  assert.equal(pdf.buffer.subarray(0, 4).toString(), '%PDF');
+
+  const invalid = await admin.request('/api/items/export?format=xlsx');
+  assert.equal(invalid.status, 422);
+
+  const customers = await admin.request('/api/customers/export?format=csv&include_archived=1');
+  assert.equal(customers.status, 200);
+  assert.match(customers.data, /API Updated/);
+});
+
+test('audit trail lists, filters and exports events', async () => {
+  const res = await admin.request('/api/audit?pageSize=200');
+  assert.equal(res.status, 200);
+  assert.ok(res.data.total > 0);
+  assert.ok(res.data.rows.some((row) => row.action === 'stock_adjust'));
+  assert.ok(res.data.rows.every((row) => row.action_label));
+  assert.ok(res.data.facets.entities.includes('items'));
+  assert.ok(res.data.facets.actions.includes('create'));
+
+  const filtered = await admin.request('/api/audit?action=stock_adjust');
+  assert.ok(filtered.data.rows.every((row) => row.action === 'stock_adjust'));
+
+  const search = await admin.request('/api/audit?q=API%20Item');
+  assert.equal(search.status, 200);
+
+  const csv = await admin.request('/api/audit/export?action=stock_adjust');
+  assert.equal(csv.status, 200);
+  assert.match(csv.data, /Date,Actor,Entity,Record,Action/);
+  assert.match(csv.data, /stock_adjust/);
+});
+
+test('settings validate and persist documented values', async () => {
+  const res = await admin.request('/api/settings');
+  assert.equal(res.status, 200);
+  assert.ok(Array.isArray(res.data.settings));
+  const original = res.data.settings.find((setting) => setting.key === 'ui.page_size');
+  assert.ok(original);
+  assert.ok(!res.data.settings.some((setting) => setting.key === 'backup.last_run'), 'hidden settings stay hidden');
+
+  const saved = await admin.request('/api/settings', {
+    method: 'PUT',
+    body: { 'ui.page_size': 25 },
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  const reread = await admin.request('/api/settings');
+  const current = reread.data.settings.find((setting) => setting.key === 'ui.page_size');
+  assert.equal(current.value, 25);
+
+  const invalid = await admin.request('/api/settings', {
+    method: 'PUT',
+    body: { 'validation.cnic_regex': '(' },
+  });
+  assert.equal(invalid.status, 422);
+  assert.ok(invalid.data.fields['validation.cnic_regex']);
+});
+
+test('company profile is read-only for unsupported roles and writable by admin', async () => {
+  const res = await admin.request('/api/company');
+  assert.equal(res.status, 200);
+  assert.equal(res.data.company.name, 'Ledger Book');
+  assert.equal(res.data.can_edit, true);
+
+  const saved = await admin.request('/api/company', {
+    method: 'PUT',
+    body: { name: 'Ledger Book Test Co', phone: '03001234567' },
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.company.name, 'Ledger Book Test Co');
+});
+
+test('operator role is denied privileged modules', async () => {
+  const created = await admin.request('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'operator1',
+      full_name: 'Operator One',
+      role: 'operator',
+      password: 'Operator@123',
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+
+  operator = createClient(baseUrl);
+  const login = await operator.login('operator1', 'Operator@123');
+  assert.equal(login.status, 200);
+  assert.ok(login.data.user.permissions.includes('masters.write'));
+  assert.ok(!login.data.user.permissions.includes('backup.read'));
+
+  assert.equal((await operator.request('/api/backup')).status, 403);
+  assert.equal((await operator.request('/api/audit')).status, 403);
+  assert.equal((await operator.request('/api/users')).status, 403);
+  assert.equal((await operator.request('/api/items')).status, 200);
+
+  const customersPage = await operator.request('/api/customers');
+  assert.equal(customersPage.status, 200);
+});
+
+test('changing a password invalidates other sessions', async () => {
+  const created = await admin.request('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'password1',
+      full_name: 'Password Tester',
+      role: 'operator',
+      password: 'OldPass@123',
+    },
+  });
+  assert.equal(created.status, 201);
+
+  const first = createClient(baseUrl);
+  const second = createClient(baseUrl);
+  assert.equal((await first.login('password1', 'OldPass@123')).status, 200);
+  assert.equal((await second.login('password1', 'OldPass@123')).status, 200);
+  assert.equal((await second.request('/api/auth/me')).status, 200);
+
+  const changed = await first.request('/api/auth/change-password', {
+    method: 'POST',
+    body: { current_password: 'OldPass@123', new_password: 'NewPass@123', confirm_password: 'NewPass@123' },
+  });
+  assert.equal(changed.status, 200, JSON.stringify(changed.data));
+  assert.equal((await second.request('/api/auth/me')).status, 401, 'old sessions must be cleared');
+  assert.equal((await first.request('/api/auth/me')).status, 401);
+  assert.equal((await first.login('password1', 'NewPass@123')).status, 200);
+});

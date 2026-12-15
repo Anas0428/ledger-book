@@ -1,0 +1,108 @@
+import { getDb } from '../db/database.js';
+
+const ACTION_LABELS = {
+  create: 'Created',
+  update: 'Updated',
+  archive: 'Archived',
+  restore: 'Restored',
+  login: 'Signed in',
+  login_failed: 'Failed sign-in',
+  logout: 'Signed out',
+  finalize: 'Finalized',
+  bulk_update: 'Bulk updated',
+  backup: 'Backup created',
+  stock_adjust: 'Stock adjusted',
+  password: 'Password changed',
+  balance_movement: 'Account movement',
+};
+
+export function actionLabel(action) {
+  return ACTION_LABELS[action] || action;
+}
+
+const SENSITIVE_KEY = /(password|token|secret|hash)/i;
+
+function clean(value) {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(clean);
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (SENSITIVE_KEY.test(k)) continue;
+    out[k] = clean(v);
+  }
+  return out;
+}
+
+/** Append an immutable audit event. */
+export function recordAudit({
+  actor = null,
+  entity,
+  recordId = null,
+  action,
+  before = null,
+  after = null,
+  reason = null,
+  at = new Date().toISOString(),
+  db = null,
+}) {
+  const conn = db || getDb();
+  conn
+    .prepare(
+      `INSERT INTO audit_events
+         (actor_id, actor_name, at, entity, record_id, action, before_json, after_json, reason)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      actor?.id ?? null,
+      actor?.full_name || actor?.username || 'system',
+      at,
+      entity,
+      recordId == null ? null : String(recordId),
+      action,
+      before == null ? null : JSON.stringify(clean(before)),
+      after == null ? null : JSON.stringify(clean(after)),
+      reason,
+    );
+}
+
+export function listAuditEvents(filters = {}) {
+  const db = getDb();
+  const where = [];
+  const args = [];
+  if (filters.entity) {
+    where.push('entity = ?');
+    args.push(filters.entity);
+  }
+  if (filters.action) {
+    where.push('action = ?');
+    args.push(filters.action);
+  }
+  if (filters.actor_id) {
+    where.push('actor_id = ?');
+    args.push(Number(filters.actor_id));
+  }
+  if (filters.from) {
+    where.push('at >= ?');
+    args.push(`${filters.from}T00:00:00.000Z`);
+  }
+  if (filters.to) {
+    where.push('at <= ?');
+    args.push(`${filters.to}T23:59:59.999Z`);
+  }
+  if (filters.q) {
+    where.push('(actor_name LIKE ? OR entity LIKE ? OR action LIKE ? OR record_id LIKE ?)');
+    const q = `%${filters.q}%`;
+    args.push(q, q, q, q);
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const page = Math.max(1, Number(filters.page) || 1);
+  const pageSize = Math.min(200, Math.max(1, Number(filters.pageSize) || 50));
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM audit_events ${whereSql}`).get(...args).n;
+  const rows = db
+    .prepare(
+      `SELECT * FROM audit_events ${whereSql}
+       ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`,
+    )
+    .all(...args, pageSize, (page - 1) * pageSize);
+  return { rows, total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) };
+}

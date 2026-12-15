@@ -1,0 +1,90 @@
+import {
+  Building2,
+  UserCircle2,
+  KeyRound,
+  Landmark,
+  ReceiptText,
+  UsersRound,
+  Banknote,
+  Truck,
+  Users,
+  IdCard,
+  LayoutGrid,
+  Package,
+  ClipboardCheck,
+  Ruler,
+  Tags,
+  Search,
+  ChartPie,
+  Settings2,
+  Link2,
+  Store,
+  MapPin,
+  Warehouse,
+  BarChart3,
+  FileSpreadsheet,
+  History,
+  DatabaseBackup,
+} from 'lucide-react';
+
+export const MODULE_GROUPS = [
+  {
+    title: 'Administration',
+    description: 'Company identity, access and application behaviour.',
+    items: [
+      { label: 'Company Profile', to: '/company', icon: Building2, desc: 'Business identity and document defaults.', permission: 'company.read' },
+      { label: 'User Accounts', to: '/users', icon: UserCircle2, desc: 'Local users, roles and activation.', adminOnly: true },
+      { label: 'Change Password', to: '/change-password', icon: KeyRound, desc: 'Update your own sign-in password.' },
+      { label: 'Misc. Settings', to: '/misc', icon: Settings2, desc: 'Validation rules, locale and backup policy.', permission: 'settings.read' },
+      { label: 'Shortcut Links', to: '/shortcuts', icon: Link2, desc: 'Destinations shown in the navigation.', permission: 'masters.read' },
+      { label: 'Audit Trail', to: '/audit', icon: History, desc: 'Append-only record of every change.', permission: 'audit.read' },
+      { label: 'Backup & Restore', to: '/backup', icon: DatabaseBackup, desc: 'Verified database and attachment backups.', permission: 'backup.read' },
+    ],
+  },
+  {
+    title: 'Master data',
+    description: 'Reference records used across business workflows.',
+    items: [
+      { label: 'Customers', to: '/customers', icon: Users, desc: 'Customer details, groups and locations.' },
+      { label: 'Suppliers', to: '/suppliers', icon: Truck, desc: 'Supplier details, banks and contacts.' },
+      { label: 'Employees', to: '/employees', icon: IdCard, desc: 'Employee, salary and bank records.' },
+      { label: 'Banks', to: '/banks', icon: Banknote, desc: 'Merchant and non-merchant bank masters.' },
+      { label: 'Category', to: '/categories', icon: LayoutGrid, desc: 'Item categories with code and icon.' },
+      { label: 'Items', to: '/items', icon: Package, desc: 'Items, prices, stock and demand thresholds.' },
+      { label: 'Measure', to: '/measures', icon: Ruler, desc: 'Units used for item quantities.' },
+      { label: 'Brands', to: '/brands', icon: Tags, desc: 'Company and brand values for items.' },
+    ],
+  },
+  {
+    title: 'Inventory',
+    description: 'Stock visibility, physical counts and reconciliation.',
+    items: [
+      { label: 'Stock Audit Process', to: '/stock-audits', icon: ClipboardCheck, desc: 'Count, review and post adjustments.' },
+      { label: 'Demand List', to: '/reports/demand', icon: Warehouse, desc: 'Items at or below reorder threshold.' },
+      { label: 'Search Rate', to: '/search-rate', icon: Search, desc: 'Quick item rate and margin lookup.' },
+    ],
+  },
+  {
+    title: 'Accounts',
+    description: 'Account masters and traceable balance movements.',
+    items: [
+      { label: 'Chart of Accounts', to: '/accounts', icon: Landmark, desc: 'Account hierarchy and classifications.', permission: 'accounts.read' },
+      { label: 'Expense Accounts', to: '/expense-accounts', icon: ReceiptText, desc: 'Expense-classified accounts.', permission: 'accounts.read' },
+      { label: 'Shareholders Accounts', to: '/shareholders-accounts', icon: UsersRound, desc: 'Shareholder-classified accounts.', permission: 'accounts.read' },
+    ],
+  },
+  {
+    title: 'Reports & reference',
+    description: 'Searchable reports, exports and reusable lists.',
+    items: [
+      { label: 'Customer Reports', to: '/reports/customers', icon: BarChart3, desc: 'Filter, bulk update and export customers.' },
+      { label: 'Supplier Reports', to: '/reports/suppliers', icon: FileSpreadsheet, desc: 'Filter and export supplier records.' },
+      { label: 'Item Search & Rate', to: '/reports/items', icon: ChartPie, desc: 'Filter item records and prices.' },
+      { label: 'Customer Groups', to: '/customer-groups', icon: Users, desc: 'Reusable customer group values.' },
+      { label: 'Supplier Groups', to: '/supplier-groups', icon: Store, desc: 'Reusable supplier group values.' },
+      { label: 'Cities & Locations', to: '/cities', icon: MapPin, desc: 'Cities, areas, zones and sectors.' },
+    ],
+  },
+];
+
+export const ALL_MODULES = MODULE_GROUPS.flatMap((group) => group.items);

@@ -1,0 +1,45 @@
+import express from 'express';
+import { login, logout, serializeUser, changeOwnPassword } from '../services/authService.js';
+import { SESSION_COOKIE, SESSION_ABSOLUTE_DAYS } from '../config.js';
+import { requireAuth } from '../middleware/auth.js';
+
+const router = express.Router();
+
+router.post('/login', (req, res, next) => {
+  try {
+    const { username, password } = req.body || {};
+    const result = login(username, password, req);
+    res.cookie(SESSION_COOKIE, result.token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: false,
+      path: '/',
+      maxAge: SESSION_ABSOLUTE_DAYS * 24 * 60 * 60 * 1000,
+    });
+    res.json({ user: result.user });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/logout', (req, res) => {
+  logout(req.cookies?.[SESSION_COOKIE]);
+  res.clearCookie(SESSION_COOKIE, { path: '/' });
+  res.json({ ok: true });
+});
+
+router.get('/me', requireAuth, (req, res) => {
+  res.json({ user: serializeUser(req.user) });
+});
+
+router.post('/change-password', requireAuth, (req, res, next) => {
+  try {
+    const { current_password, new_password, confirm_password } = req.body || {};
+    const result = changeOwnPassword(req.user, current_password, new_password, confirm_password);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+export default router;

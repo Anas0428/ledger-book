@@ -1,0 +1,88 @@
+import express from 'express';
+import { requirePermission } from '../middleware/auth.js';
+import { listAuditEvents, actionLabel } from '../core/audit.js';
+import { getDb } from '../db/database.js';
+
+const router = express.Router();
+
+function parseEvent(row) {
+  let before = null;
+  let after = null;
+  try {
+    before = row.before_json ? JSON.parse(row.before_json) : null;
+  } catch {
+    before = row.before_json;
+  }
+  try {
+    after = row.after_json ? JSON.parse(row.after_json) : null;
+  } catch {
+    after = row.after_json;
+  }
+  return { ...row, before, after, action_label: actionLabel(row.action) };
+}
+
+router.get('/', requirePermission('audit.read'), (req, res, next) => {
+  try {
+    const result = listAuditEvents(req.query);
+    res.json({
+      ...result,
+      rows: result.rows.map(parseEvent),
+      facets: {
+        entities: getDb().prepare('SELECT DISTINCT entity FROM audit_events ORDER BY entity').all().map((r) => r.entity),
+        actions: getDb().prepare('SELECT DISTINCT action FROM audit_events ORDER BY action').all().map((r) => r.action),
+        actors: getDb()
+          .prepare(
+            'SELECT DISTINCT actor_id, actor_name FROM audit_events WHERE actor_id IS NOT NULL ORDER BY actor_name',
+          )
+          .all(),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/export', requirePermission('audit.read'), (req, res, next) => {
+  try {
+    const collected = [];
+    let page = 1;
+    let total = 0;
+    do {
+      const result = listAuditEvents({ ...req.query, page, pageSize: 200 });
+      total = result.total;
+      collected.push(...result.rows);
+      page += 1;
+    } while (collected.length < total && page <= 500);
+    const rows = collected.map(parseEvent);
+    const header = ['Date', 'Actor', 'Entity', 'Record', 'Action', 'Reason', 'Before', 'After'];
+    const escape = (value) => {
+      let text = String(value ?? '');
+      if (/^[=+@\t\r]/.test(text) || (/^-/.test(text) && !/^-?\d+(\.\d+)?$/.test(text))) text = `'${text}`;
+      return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const lines = [header.join(',')];
+    for (const row of rows) {
+      lines.push(
+        [
+          row.at,
+          row.actor_name,
+          row.entity,
+          row.record_id,
+          row.action,
+          row.reason,
+          row.before ? JSON.stringify(row.before) : '',
+          row.after ? JSON.stringify(row.after) : '',
+        ]
+          .map(escape)
+          .join(','),
+      );
+    }
+    res.setHeader('Content-Disposition', 'attachment; filename="audit-trail.csv"');
+    res.type('text/csv; charset=utf-8');
+    res.send(`\uFEFF${lines.join('\r\n')}\r\n`);
+  } catch (error) {
+    next(error);
+  }
+});
+
+export default router;
