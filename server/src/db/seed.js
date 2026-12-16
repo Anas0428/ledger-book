@@ -30,7 +30,7 @@ export async function seed({ demo = false } = {}) {
     await db.prepare(
       `INSERT INTO users (username, full_name, password_hash, role, active, created_at, updated_at)
        VALUES (?, ?, ?, 'admin', 1, ?, ?)`,
-    ).run('admin', 'Administrator', hashPassword('Admin@12345'), now, now);
+    ).run('admin', 'Administrator', hashPassword('Ledger#2026!Secure'), now, now);
   }
 
   await db.prepare(
@@ -218,7 +218,7 @@ if (isCli) {
     .then(async () => {
       console.log('Seed complete.');
       if (demo) console.log('Demo master data inserted.');
-      console.log('Default administrator: admin / Admin@12345 (change immediately).');
+      console.log('Default administrator: admin / Ledger#2026!Secure (change immediately).');
       await closeDb();
     })
     .catch(async (error) => {

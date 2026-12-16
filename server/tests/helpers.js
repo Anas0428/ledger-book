@@ -79,7 +79,7 @@ export function createClient(baseUrl) {
     clearCookie() {
       cookie = '';
     },
-    login(username = 'admin', password = 'Admin@12345') {
+    login(username = 'admin', password = 'Ledger#2026!Secure') {
       return request('/api/auth/login', { method: 'POST', body: { username, password } });
     },
   };

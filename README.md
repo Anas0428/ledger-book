@@ -45,7 +45,7 @@ The server serves the built web app and API together at `http://127.0.0.1:4000`.
 
 | Username | Password |
 | --- | --- |
-| `admin` | `Admin@12345` |
+| `admin` | `Ledger#2026!Secure` |
 
 Change the administrator password immediately from **Change password**. New passwords require at least the configured minimum length (default 8) with at least one letter and one number.
 

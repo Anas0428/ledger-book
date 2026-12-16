@@ -62,7 +62,7 @@ export default function LoginPage() {
       </div>
 
       <div className="login-form-panel">
-        <form className="login-card" onSubmit={submit}>
+        <form className="login-card" onSubmit={submit} autoComplete="off">
           <div className="login-card-head">
             <div className="login-icon">
               <Lock size={20} />
@@ -84,7 +84,7 @@ export default function LoginPage() {
             <span className="field-label">Username</span>
             <input
               autoFocus
-              autoComplete="username"
+              autoComplete="off"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Enter username"
@@ -97,7 +97,7 @@ export default function LoginPage() {
             <div className="password-wrap">
               <input
                 type={show ? 'text' : 'password'}
-                autoComplete="current-password"
+                autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter password"
@@ -121,9 +121,7 @@ export default function LoginPage() {
 
           <div className="login-hint">
             <strong>First run</strong>
-            <span>
-              Sign in with <code>admin</code> / <code>Admin@12345</code>, then change the password from the user menu.
-            </span>
+            <span>Sign in with the administrator account created during setup, then change the password from the user menu.</span>
           </div>
         </form>
         <div className="login-legal">
