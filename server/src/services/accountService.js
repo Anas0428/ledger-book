@@ -82,43 +82,49 @@ export async function insertAccountMovement({
 export async function getAccount(id, user, params = {}) {
   assertAccountRead(user);
   const db = getDb();
-  const account = await db
-    .prepare(
-      `SELECT a.*, p.title AS parent_label FROM accounts a
-       LEFT JOIN accounts p ON p.id = a.parent_id WHERE a.id = ?`,
-    )
-    .get(Number(id));
+  const accountId = Number(id);
+  const pageSize = Math.min(200, Math.max(10, Number(params.pageSize) || 25));
+  const requestedPage = Math.max(1, Number(params.page) || 1);
+  const movementsSql = `SELECT m.*, u.full_name AS user_name FROM account_movements m
+       LEFT JOIN users u ON u.id = m.user_id
+       WHERE m.account_id = ? ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`;
+
+  const [account, stats, initialMovements] = await Promise.all([
+    db
+      .prepare(
+        `SELECT a.*, p.title AS parent_label FROM accounts a
+         LEFT JOIN accounts p ON p.id = a.parent_id WHERE a.id = ?`,
+      )
+      .get(accountId),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n,
+                COALESCE(SUM(CASE WHEN direction = 'debit' THEN amount ELSE 0 END), 0) AS debit,
+                COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount ELSE 0 END), 0) AS credit
+         FROM account_movements WHERE account_id = ?`,
+      )
+      .get(accountId),
+    db.prepare(movementsSql).all(accountId, pageSize, (requestedPage - 1) * pageSize),
+  ]);
   if (!account) throw notFound('Account not found');
 
-  const totals = await db
-    .prepare(
-      `SELECT
-         COALESCE(SUM(CASE WHEN direction = 'debit' THEN amount ELSE 0 END), 0) AS debit,
-         COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount ELSE 0 END), 0) AS credit
-       FROM account_movements WHERE account_id = ?`,
-    )
-    .get(account.id);
+  const totals = stats;
   const signed = DEBIT_NORMAL.has(account.classification)
     ? totals.debit - totals.credit
     : totals.credit - totals.debit;
 
-  const pageSize = Math.min(200, Math.max(10, Number(params.pageSize) || 25));
-  const total = (await db.prepare('SELECT COUNT(*) AS n FROM account_movements WHERE account_id = ?').get(account.id)).n;
+  const total = stats.n;
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(pages, Math.max(1, Number(params.page) || 1));
-  const movements = (await db
-    .prepare(
-      `SELECT m.*, u.full_name AS user_name FROM account_movements m
-       LEFT JOIN users u ON u.id = m.user_id
-       WHERE m.account_id = ? ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`,
-    )
-    .all(account.id, pageSize, (page - 1) * pageSize))
-    .map((m) => ({
-      ...m,
-      amount: fromMinor(m.amount, 'money'),
-      transaction_date: m.transaction_date || String(m.created_at).slice(0, 10),
-      status: m.status || 'posted',
-    }));
+  const page = Math.min(pages, requestedPage);
+  const rawMovements = page === requestedPage
+    ? initialMovements
+    : await db.prepare(movementsSql).all(accountId, pageSize, (page - 1) * pageSize);
+  const movements = rawMovements.map((m) => ({
+    ...m,
+    amount: fromMinor(m.amount, 'money'),
+    transaction_date: m.transaction_date || String(m.created_at).slice(0, 10),
+    status: m.status || 'posted',
+  }));
 
   return {
     account: {

@@ -8,7 +8,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body, headers = {}, raw = false } = {}) {
+async function request(path, { method = 'GET', body, headers = {}, raw = false, signal } = {}) {
   const options = {
     method,
     credentials: 'same-origin',
@@ -17,6 +17,7 @@ async function request(path, { method = 'GET', body, headers = {}, raw = false }
       ...headers,
     },
   };
+  if (signal) options.signal = signal;
   if (body instanceof FormData) {
     options.body = body;
   } else if (body !== undefined) {
@@ -27,7 +28,8 @@ async function request(path, { method = 'GET', body, headers = {}, raw = false }
   let res;
   try {
     res = await fetch(`${BASE}${path}`, options);
-  } catch {
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error;
     throw new ApiError('Cannot reach the local application service.', 0);
   }
 

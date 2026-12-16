@@ -1,5 +1,6 @@
 import express from 'express';
 import { login, logout, serializeUser, changeOwnPassword } from '../services/authService.js';
+import { buildMeta } from '../services/metaService.js';
 import { SESSION_COOKIE, SESSION_ABSOLUTE_DAYS } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 
@@ -16,7 +17,7 @@ router.post('/login', async (req, res, next) => {
       path: '/',
       maxAge: SESSION_ABSOLUTE_DAYS * 24 * 60 * 60 * 1000,
     });
-    res.json({ user: result.user });
+    res.json({ user: result.user, meta: await buildMeta(result.user) });
   } catch (error) {
     next(error);
   }
@@ -32,8 +33,13 @@ router.post('/logout', async (req, res, next) => {
   }
 });
 
-router.get('/me', requireAuth, (req, res) => {
-  res.json({ user: serializeUser(req.user) });
+router.get('/me', requireAuth, async (req, res, next) => {
+  try {
+    const user = serializeUser(req.user);
+    res.json({ user, meta: await buildMeta(req.user) });
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.post('/change-password', requireAuth, async (req, res, next) => {

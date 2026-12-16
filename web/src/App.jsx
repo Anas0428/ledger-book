@@ -1,3 +1,4 @@
+import { lazy } from 'react';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
@@ -5,34 +6,42 @@ import { MetaProvider } from './context/MetaContext.jsx';
 import Layout from './components/Layout.jsx';
 import { Spinner } from './components/Loading.jsx';
 
+// Login stays eager so the first screen paints without an extra chunk request.
 import LoginPage from './pages/LoginPage.jsx';
-import DashboardPage from './pages/DashboardPage.jsx';
-import SettingsDashboardPage from './pages/SettingsDashboardPage.jsx';
-import ReportsPage from './pages/ReportsPage.jsx';
-import CustomersPage from './pages/CustomersPage.jsx';
-import ItemsPage from './pages/ItemsPage.jsx';
-import ItemFormPage from './pages/ItemFormPage.jsx';
-import DemandPage from './pages/DemandPage.jsx';
-import SearchRatePage from './pages/SearchRatePage.jsx';
-import { GenericListPage, GenericFormPage } from './pages/ResourcePages.jsx';
-import { AccountFormPage, AccountLedgerPage } from './pages/AccountPages.jsx';
-import UsersPage, { UserFormPage } from './pages/UsersPage.jsx';
-import CompanyPage from './pages/CompanyPage.jsx';
-import MiscSettingsPage from './pages/MiscSettingsPage.jsx';
-import ChangePasswordPage from './pages/ChangePasswordPage.jsx';
-import StockAuditsPage, { StockAuditDetailPage } from './pages/StockAuditPages.jsx';
-import {
-  SalesPage,
-  PurchasePage,
-  SaleDetailPage,
-  PurchaseDetailPage,
-} from './pages/TradePages.jsx';
-import GeneralLedgerPage from './pages/GeneralLedgerPage.jsx';
-import ChartOfAccountsPage from './pages/ChartOfAccountsPage.jsx';
-import ExpenseAccountsManagementPage from './pages/ExpenseAccountsManagementPage.jsx';
-import AuditTrailPage from './pages/AuditTrailPage.jsx';
-import BackupPage from './pages/BackupPage.jsx';
-import { AccessDeniedPage, NotFoundPage } from './pages/ErrorPages.jsx';
+
+const lazyPage = (loader) => lazy(loader);
+const lazyNamed = (loader, name) => lazy(() => loader().then((m) => ({ default: m[name] })));
+
+const DashboardPage = lazyPage(() => import('./pages/DashboardPage.jsx'));
+const SettingsDashboardPage = lazyPage(() => import('./pages/SettingsDashboardPage.jsx'));
+const ReportsPage = lazyPage(() => import('./pages/ReportsPage.jsx'));
+const CustomersPage = lazyPage(() => import('./pages/CustomersPage.jsx'));
+const ItemsPage = lazyPage(() => import('./pages/ItemsPage.jsx'));
+const ItemFormPage = lazyPage(() => import('./pages/ItemFormPage.jsx'));
+const DemandPage = lazyPage(() => import('./pages/DemandPage.jsx'));
+const SearchRatePage = lazyPage(() => import('./pages/SearchRatePage.jsx'));
+const GenericListPage = lazyNamed(() => import('./pages/ResourcePages.jsx'), 'GenericListPage');
+const GenericFormPage = lazyNamed(() => import('./pages/ResourcePages.jsx'), 'GenericFormPage');
+const AccountFormPage = lazyNamed(() => import('./pages/AccountPages.jsx'), 'AccountFormPage');
+const AccountLedgerPage = lazyNamed(() => import('./pages/AccountPages.jsx'), 'AccountLedgerPage');
+const UsersPage = lazyPage(() => import('./pages/UsersPage.jsx'));
+const UserFormPage = lazyNamed(() => import('./pages/UsersPage.jsx'), 'UserFormPage');
+const CompanyPage = lazyPage(() => import('./pages/CompanyPage.jsx'));
+const MiscSettingsPage = lazyPage(() => import('./pages/MiscSettingsPage.jsx'));
+const ChangePasswordPage = lazyPage(() => import('./pages/ChangePasswordPage.jsx'));
+const StockAuditsPage = lazyPage(() => import('./pages/StockAuditPages.jsx'));
+const StockAuditDetailPage = lazyNamed(() => import('./pages/StockAuditPages.jsx'), 'StockAuditDetailPage');
+const SalesPage = lazyNamed(() => import('./pages/TradePages.jsx'), 'SalesPage');
+const PurchasePage = lazyNamed(() => import('./pages/TradePages.jsx'), 'PurchasePage');
+const SaleDetailPage = lazyNamed(() => import('./pages/TradePages.jsx'), 'SaleDetailPage');
+const PurchaseDetailPage = lazyNamed(() => import('./pages/TradePages.jsx'), 'PurchaseDetailPage');
+const GeneralLedgerPage = lazyPage(() => import('./pages/GeneralLedgerPage.jsx'));
+const ChartOfAccountsPage = lazyPage(() => import('./pages/ChartOfAccountsPage.jsx'));
+const ExpenseAccountsManagementPage = lazyPage(() => import('./pages/ExpenseAccountsManagementPage.jsx'));
+const AuditTrailPage = lazyPage(() => import('./pages/AuditTrailPage.jsx'));
+const BackupPage = lazyPage(() => import('./pages/BackupPage.jsx'));
+const AccessDeniedPage = lazyNamed(() => import('./pages/ErrorPages.jsx'), 'AccessDeniedPage');
+const NotFoundPage = lazyNamed(() => import('./pages/ErrorPages.jsx'), 'NotFoundPage');
 
 function ProtectedRoute() {
   const { user, checking } = useAuth();

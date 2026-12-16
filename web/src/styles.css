@@ -790,7 +790,7 @@ h3 {
 
 .filter-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   gap: 12px 14px;
   align-items: end;
 }
@@ -907,13 +907,13 @@ h3 {
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 16px 18px;
   align-items: start;
 }
 
 .form-grid.two {
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
 }
 
 .form-card {
@@ -1155,6 +1155,12 @@ h3 {
 }
 
 /* ------------------------------------------------------------------ tables */
+
+.table-card > .toolbar {
+  padding: 13px 16px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--line);
+}
 
 .table-card {
   background: #fff;
@@ -1671,7 +1677,7 @@ h3 {
 
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: 12px;
   margin-bottom: 18px;
 }
@@ -1820,7 +1826,7 @@ h3 {
 
 .quick-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   gap: 8px;
 }
 
@@ -2011,7 +2017,7 @@ h3 {
 
 .module-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
   gap: 9px;
 }
 
@@ -2071,7 +2077,7 @@ h3 {
 
 .report-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -2315,13 +2321,13 @@ h3 {
 
 .detail-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
 
 .detail-grid.three {
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
 }
 
 .detail-grid > div {
@@ -2350,7 +2356,7 @@ h3 {
 
 .audit-summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
   gap: 10px;
   margin-bottom: 16px;
 }
@@ -2482,7 +2488,7 @@ h3 {
 
 .audit-meta {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
   gap: 10px;
 }
 
@@ -2516,7 +2522,7 @@ h3 {
 
 .backup-summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -3007,6 +3013,26 @@ h3 {
     font-size: 23px;
   }
 
+  .content {
+    padding: 16px 14px 32px;
+  }
+
+  .panel {
+    padding: 15px 14px;
+  }
+
+  .panel-head {
+    flex-wrap: wrap;
+  }
+
+  .filter-panel {
+    padding: 14px;
+  }
+
+  .form-card {
+    padding: 16px 14px;
+  }
+
   .page-header {
     flex-direction: column;
     align-items: stretch;
@@ -3122,16 +3148,30 @@ h3 {
   .toolbar-search {
     flex: 1 1 100%;
     max-width: none;
+    min-width: 0;
     height: 42px;
   }
 
   .toolbar-actions {
     margin-left: 0;
     width: 100%;
+    gap: 6px;
+  }
+
+  .toolbar-actions > select,
+  .toolbar-actions > input[type="date"] {
+    flex: 1 1 130px;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .toolbar-actions .btn-group {
-    margin-left: auto;
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+
+  .table-card > .toolbar {
+    padding: 12px;
   }
 
   .table-scroll {
@@ -3209,6 +3249,72 @@ h3 {
 @media (max-width: 460px) {
   .stat-grid {
     grid-template-columns: 1fr;
+  }
+
+  .content {
+    padding: 14px 12px 28px;
+  }
+
+  .topbar {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .topbar-title {
+    max-width: 120px;
+  }
+
+  .topbar-actions {
+    gap: 2px;
+  }
+
+  .topbar-actions .btn {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .panel {
+    padding: 13px 12px;
+  }
+
+  .filter-panel {
+    padding: 12px;
+  }
+
+  .form-card {
+    padding: 14px 12px;
+  }
+
+  .detail-grid > div {
+    padding: 10px 12px;
+  }
+
+  .page-actions {
+    width: 100%;
+  }
+
+  .page-actions .header-buttons {
+    width: 100%;
+  }
+
+  .page-actions .header-buttons .btn {
+    flex: 1 1 auto;
+  }
+
+  .modal-head,
+  .modal-body,
+  .modal-foot {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .modal-foot .btn {
+    flex: 1 1 100%;
+  }
+
+  .app-footer {
+    flex-direction: column;
+    gap: 4px;
   }
 
   .login-form-panel {

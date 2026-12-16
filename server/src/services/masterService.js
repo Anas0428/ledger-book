@@ -170,19 +170,25 @@ export async function queryPage(resource, params, user) {
   const db = getDb();
   const { where, args } = buildFilters(resource, params);
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const total = (await db.prepare(`${buildSelect(resource, { count: true })} ${whereSql}`).get(...args)).n;
 
   const pageSize = Math.min(200, Math.max(1, Number(params.pageSize || params.page_size) || resource.pageSize));
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(pages, Math.max(1, Number(params.page) || 1));
+  const requestedPage = Math.max(1, Number(params.page) || 1);
   const sortable = resource.sortable || ['id'];
   const sort = sortable.includes(params.sort) ? params.sort : resource.defaultSort;
   const dir = String(params.dir || resource.defaultDir || 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+  const rowsSql = `${buildSelect(resource)} ${whereSql} ORDER BY t.${sort} ${dir}, t.id ${dir} LIMIT ? OFFSET ?`;
 
-  const rows = (await db
-    .prepare(`${buildSelect(resource)} ${whereSql} ORDER BY t.${sort} ${dir}, t.id ${dir} LIMIT ? OFFSET ?`)
-    .all(...args, pageSize, (page - 1) * pageSize))
-    .map((row) => decorateRow(resource, row, user));
+  const [totalRow, initialRows] = await Promise.all([
+    db.prepare(`${buildSelect(resource, { count: true })} ${whereSql}`).get(...args),
+    db.prepare(rowsSql).all(...args, pageSize, (requestedPage - 1) * pageSize),
+  ]);
+  const total = totalRow.n;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(pages, requestedPage);
+  const rawRows = page === requestedPage
+    ? initialRows
+    : await db.prepare(rowsSql).all(...args, pageSize, (page - 1) * pageSize);
+  const rows = rawRows.map((row) => decorateRow(resource, row, user));
 
   return { rows, total, page, pageSize, pages, sort, dir: dir.toLowerCase() };
 }

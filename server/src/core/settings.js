@@ -138,9 +138,12 @@ export const SETTING_DEFS = [
 ];
 
 export const SETTING_MAP = new Map(SETTING_DEFS.map((s) => [s.key, s]));
-const CACHE_TTL_MS = 1000;
+// Settings change rarely and the save path invalidates this cache explicitly, so
+// a longer TTL removes a database round trip from nearly every API request.
+const CACHE_TTL_MS = 60_000;
 let cache = { at: 0, values: null };
 let inflight = null;
+let cacheGeneration = 0;
 
 function defaults() {
   const values = {};
@@ -157,7 +160,8 @@ export async function warmSettings() {
   const now = Date.now();
   if (cache.values && now - cache.at < CACHE_TTL_MS) return cache.values;
   if (inflight) return inflight;
-  inflight = (async () => {
+  const generation = cacheGeneration;
+  const request = (async () => {
     try {
       const rows = await getDb().prepare('SELECT key, value FROM settings').all();
       const values = defaults();
@@ -168,13 +172,14 @@ export async function warmSettings() {
           values[row.key] = row.value;
         }
       }
-      cache = { at: Date.now(), values };
+      if (generation === cacheGeneration) cache = { at: Date.now(), values };
       return values;
     } finally {
-      inflight = null;
+      if (inflight === request) inflight = null;
     }
   })();
-  return inflight;
+  inflight = request;
+  return request;
 }
 
 export async function readAllSettings() {
@@ -188,6 +193,8 @@ export function getSetting(key) {
 }
 
 export function invalidateSettingsCache() {
+  cacheGeneration += 1;
+  inflight = null;
   cache = { at: 0, values: null };
 }
 

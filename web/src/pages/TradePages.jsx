@@ -886,7 +886,7 @@ function TradeDetailPage({ docType }) {
         </div>
       ) : null}
 
-      <div className="detail-columns" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+      <div className="detail-columns" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: 16 }}>
         <section className="panel">
           <div className="panel-head">
             <div>

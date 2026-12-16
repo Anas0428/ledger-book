@@ -177,12 +177,62 @@ function decorateEntry(row) {
 
 async function computeSummaries(accounts, filters, where, args) {
   const db = getDb();
-  const allAccounts =
-    accounts ||
-    (await db.prepare('SELECT * FROM accounts ORDER BY lower(trim(COALESCE(code, \'\'))), id').all());
-  const inScope = accounts ? accounts : allAccounts;
+  const emptyScope = Boolean(accounts && accounts.length === 0);
+
+  const allAccountsPromise = accounts
+    ? Promise.resolve(accounts)
+    : db.prepare("SELECT * FROM accounts ORDER BY lower(trim(COALESCE(code, ''))), id").all();
+
+  let openingPromise = Promise.resolve([]);
+  if (filters.from && !emptyScope) {
+    openingPromise = accounts
+      ? db
+          .prepare(
+            `SELECT account_id,
+                    COALESCE(SUM(CASE WHEN direction = 'debit' THEN amount ELSE 0 END), 0) AS debit,
+                    COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount ELSE 0 END), 0) AS credit
+             FROM account_movements
+             WHERE account_id IN (${accounts.map(() => '?').join(', ')})
+               AND COALESCE(NULLIF(transaction_date, ''), substr(created_at, 1, 10)) < ?
+             GROUP BY account_id`,
+          )
+          .all(...accounts.map((a) => a.id), filters.from)
+      : db
+          .prepare(
+            `SELECT account_id,
+                    COALESCE(SUM(CASE WHEN direction = 'debit' THEN amount ELSE 0 END), 0) AS debit,
+                    COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount ELSE 0 END), 0) AS credit
+             FROM account_movements
+             WHERE COALESCE(NULLIF(transaction_date, ''), substr(created_at, 1, 10)) < ?
+             GROUP BY account_id`,
+          )
+          .all(filters.from);
+  }
+
+  // Period debit/credit for the selected account(s), date and status filters.
+  // `where` is built without the free-text join, so no account join is needed.
+  const periodWhere = where.length ? where.join(' AND ') : '1 = 1';
+  const periodPromise = emptyScope
+    ? Promise.resolve([])
+    : db
+        .prepare(
+          `SELECT m.account_id,
+                  COALESCE(SUM(CASE WHEN m.direction = 'debit' THEN m.amount ELSE 0 END), 0) AS debit,
+                  COALESCE(SUM(CASE WHEN m.direction = 'credit' THEN m.amount ELSE 0 END), 0) AS credit
+           FROM account_movements m
+           WHERE ${periodWhere}
+           GROUP BY m.account_id`,
+        )
+        .all(...args);
+
+  const [allAccountsRows, openingRows, periodRows] = await Promise.all([
+    allAccountsPromise,
+    openingPromise,
+    periodPromise,
+  ]);
+  const scopeAccounts = accounts || allAccountsRows;
   const summaryByAccount = new Map(
-    inScope.map((a) => [
+    scopeAccounts.map((a) => [
       Number(a.id),
       {
         id: a.id,
@@ -199,21 +249,8 @@ async function computeSummaries(accounts, filters, where, args) {
     ]),
   );
 
-  if (inScope.length) {
-    const ids = inScope.map((a) => a.id);
-    const placeholders = ids.map(() => '?').join(', ');
+  if (scopeAccounts.length) {
     if (filters.from) {
-      const openingRows = await db
-        .prepare(
-          `SELECT account_id,
-                  COALESCE(SUM(CASE WHEN direction = 'debit' THEN amount ELSE 0 END), 0) AS debit,
-                  COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount ELSE 0 END), 0) AS credit
-           FROM account_movements
-           WHERE account_id IN (${placeholders})
-             AND COALESCE(NULLIF(transaction_date, ''), substr(created_at, 1, 10)) < ?
-           GROUP BY account_id`,
-        )
-        .all(...ids, filters.from);
       for (const row of openingRows) {
         const summary = summaryByAccount.get(Number(row.account_id));
         if (!summary) continue;
@@ -225,20 +262,6 @@ async function computeSummaries(accounts, filters, where, args) {
       for (const summary of summaryByAccount.values()) summary.opening_balance_minor = 0;
     }
 
-    // Period debit/credit for the selected account(s), date and status filters.
-    const periodWhere = [where.length ? where.join(' AND ') : '1 = 1'];
-    const periodArgs = [...args];
-    const periodRows = await db
-      .prepare(
-        `SELECT m.account_id,
-                COALESCE(SUM(CASE WHEN m.direction = 'debit' THEN m.amount ELSE 0 END), 0) AS debit,
-                COALESCE(SUM(CASE WHEN m.direction = 'credit' THEN m.amount ELSE 0 END), 0) AS credit
-         FROM account_movements m
-         LEFT JOIN accounts a ON a.id = m.account_id
-         WHERE ${periodWhere.join(' AND ')}
-         GROUP BY m.account_id`,
-      )
-      .all(...periodArgs);
     for (const row of periodRows) {
       const summary = summaryByAccount.get(Number(row.account_id));
       if (!summary) continue;
@@ -289,16 +312,15 @@ async function queryEntries(params, { paginate = true } = {}) {
   const { where, args } = buildWhere(accounts, filters);
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-  const total = (
-    await db
-      .prepare(
-        `SELECT COUNT(*) AS n
-         FROM account_movements m
-         LEFT JOIN accounts a ON a.id = m.account_id
-         ${whereSql}`,
-      )
-      .get(...args)
-  ).n;
+  const countJoinSql = filters.q ? 'LEFT JOIN accounts a ON a.id = m.account_id' : '';
+  const countPromise = db
+    .prepare(
+      `SELECT COUNT(*) AS n
+       FROM account_movements m
+       ${countJoinSql}
+       ${whereSql}`,
+    )
+    .get(...args);
 
   const sortable = [
     'date',
@@ -316,22 +338,11 @@ async function queryEntries(params, { paginate = true } = {}) {
   const dir = String(params.dir || 'asc').toLowerCase() === 'desc' ? 'DESC' : 'ASC';
   const orderSql = `${sortExpression(sort)} ${dir}, m.id ${dir}`;
 
-  let pageSize = Math.min(200, Math.max(5, Number(params.pageSize) || 25));
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(pages, Math.max(1, Number(params.page) || 1));
-
-  let sql = `SELECT m.*, a.code AS current_account_code, a.title AS current_account_name, u.full_name AS user_name
-             FROM account_movements m
-             LEFT JOIN accounts a ON a.id = m.account_id
-             LEFT JOIN users u ON u.id = m.user_id
-             ${whereSql}
-             ORDER BY ${orderSql}`;
-  const queryArgs = [...args];
-  if (paginate) {
-    sql += ' LIMIT ? OFFSET ?';
-    queryArgs.push(pageSize, (page - 1) * pageSize);
-  }
-  const rows = (await db.prepare(sql).all(...queryArgs)).map(decorateEntry);
+  // Page size/page are needed to build the row query; the first attempt uses
+  // the requested page and is refetched only when the requested page exceeds
+  // the real page count (keeps the common path to a single round of queries).
+  const pageSize = Math.min(200, Math.max(5, Number(params.pageSize) || 25));
+  const requestedPage = Math.max(1, Number(params.page) || 1);
 
   // Summaries for opening/period/closing totals are built from the selected
   // account/date/status/search scope.
@@ -342,8 +353,35 @@ async function queryEntries(params, { paginate = true } = {}) {
     // filters; free-text search only narrows the displayed rows.
     q: null,
   });
-  const summaryArgs = summaryWhere.args;
-  const summaries = await computeSummaries(summaryAccounts, filters, summaryWhere.where, summaryArgs);
+  const summariesPromise = computeSummaries(
+    summaryAccounts,
+    filters,
+    summaryWhere.where,
+    summaryWhere.args,
+  );
+
+  const rowsSql = `SELECT m.*, a.code AS current_account_code, a.title AS current_account_name, u.full_name AS user_name
+             FROM account_movements m
+             LEFT JOIN accounts a ON a.id = m.account_id
+             LEFT JOIN users u ON u.id = m.user_id
+             ${whereSql}
+             ORDER BY ${orderSql}`;
+
+  const [totalRow, summaries, initialRows] = await Promise.all([
+    countPromise,
+    summariesPromise,
+    paginate
+      ? db.prepare(`${rowsSql} LIMIT ? OFFSET ?`).all(...args, pageSize, (requestedPage - 1) * pageSize)
+      : db.prepare(rowsSql).all(...args),
+  ]);
+  const total = totalRow.n;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(pages, requestedPage);
+  const rawRows =
+    paginate && page !== requestedPage
+      ? await db.prepare(`${rowsSql} LIMIT ? OFFSET ?`).all(...args, pageSize, (page - 1) * pageSize)
+      : initialRows;
+  const rows = rawRows.map(decorateEntry);
 
   return {
     entries: rows,

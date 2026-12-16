@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -29,9 +29,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMeta } from '../context/MetaContext.jsx';
-import { api, fileUrl } from '../api.js';
+import { fileUrl } from '../api.js';
 import { initials } from '../utils.js';
 import { useToast } from '../context/ToastContext.jsx';
+import { Spinner } from './Loading.jsx';
 
 const NAV_MAIN = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -142,29 +143,18 @@ function NavItem({ item, onNavigate }) {
 
 export default function Layout() {
   const { user, logout, has } = useAuth();
-  const { company } = useMeta();
+  const { company, shortcuts, refreshShortcuts } = useMeta();
   const { notify } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menu, setMenu] = useState(null);
-  const [shortcuts, setShortcuts] = useState([]);
   const [search, setSearch] = useState('');
 
   useEffect(() => {
     setSidebarOpen(false);
     setMenu(null);
   }, [location.pathname]);
-
-  useEffect(() => {
-    let active = true;
-    api('/shortcuts')
-      .then((data) => active && setShortcuts(data.shortcuts))
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [location.pathname, user?.id]);
 
   useEffect(() => {
     if (!menu) return undefined;
@@ -260,6 +250,7 @@ export default function Layout() {
                 className={`btn btn-ghost btn-sm ${menu === 'shortcuts' ? 'active' : ''}`}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (menu !== 'shortcuts') refreshShortcuts();
                   setMenu(menu === 'shortcuts' ? null : 'shortcuts');
                 }}
               >
@@ -327,7 +318,9 @@ export default function Layout() {
         </header>
 
         <main className="content">
-          <Outlet />
+          <Suspense fallback={<Spinner label="Loading page…" />}>
+            <Outlet />
+          </Suspense>
         </main>
 
         <footer className="app-footer">

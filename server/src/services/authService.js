@@ -74,34 +74,87 @@ export async function login(username, password, req) {
   return { token, user: serializeUser(user) };
 }
 
+// Short-lived in-process cache for session lookups. Every request used to run
+// a session JOIN plus a last_seen_at UPDATE; caching removes both from the
+// common path while explicit invalidation keeps logout, password changes and
+// backup restores immediate.
+const SESSION_CACHE_TTL_MS = 30_000;
+const LAST_SEEN_WRITE_MS = 60_000;
+const sessionCache = new Map();
+
 export async function logout(token) {
   if (!token) return;
-  await getDb().prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
+  const tokenHash = sha256(token);
+  sessionCache.delete(tokenHash);
+  await getDb().prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+}
+
+function invalidateUserSessionCache(userId) {
+  const target = Number(userId);
+  for (const [hash, entry] of sessionCache) {
+    if (Number(entry.row.id) === target) sessionCache.delete(hash);
+  }
+}
+
+export function clearSessionCache(userId = null) {
+  if (userId === null || userId === undefined) sessionCache.clear();
+  else invalidateUserSessionCache(userId);
+}
+
+function sweepSessionCache(now) {
+  if (sessionCache.size < 500) return;
+  for (const [hash, entry] of sessionCache) {
+    if (now - entry.cachedAt > SESSION_CACHE_TTL_MS) sessionCache.delete(hash);
+  }
 }
 
 export async function userForToken(token) {
   if (!token) return null;
-  const db = getDb();
-  const row = await db
-    .prepare(
-      `SELECT s.id AS session_id, s.last_seen_at, s.expires_at, u.*
-       FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ?`,
-    )
-    .get(sha256(token));
-  if (!row) return null;
+  const tokenHash = sha256(token);
   const now = Date.now();
-  if (!row.active || new Date(row.expires_at).getTime() < now) {
-    await db.prepare('DELETE FROM sessions WHERE id = ?').run(row.session_id);
+  const cached = sessionCache.get(tokenHash);
+  let entry = cached && now - cached.cachedAt <= SESSION_CACHE_TTL_MS ? cached : null;
+  if (!entry) {
+    if (cached) sessionCache.delete(tokenHash);
+    const db = getDb();
+    const row = await db
+      .prepare(
+        `SELECT s.id AS session_id, s.last_seen_at, s.expires_at, u.*
+         FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ?`,
+      )
+      .get(tokenHash);
+    if (!row) return null;
+    const dbLastSeenMs = new Date(row.last_seen_at).getTime() || now;
+    entry = {
+      row,
+      lastSeenMs: now,
+      lastWriteMs: dbLastSeenMs,
+      cachedAt: now,
+    };
+  }
+  const db = getDb();
+  if (!entry.row.active || new Date(entry.row.expires_at).getTime() < now) {
+    sessionCache.delete(tokenHash);
+    await db.prepare('DELETE FROM sessions WHERE id = ?').run(entry.row.session_id);
     return null;
   }
   const idleMinutes = Number(getSetting('security.idle_minutes')) || 30;
-  if (now - new Date(row.last_seen_at).getTime() > idleMinutes * 60 * 1000) {
-    await db.prepare('DELETE FROM sessions WHERE id = ?').run(row.session_id);
+  if (now - entry.lastSeenMs > idleMinutes * 60 * 1000) {
+    sessionCache.delete(tokenHash);
+    await db.prepare('DELETE FROM sessions WHERE id = ?').run(entry.row.session_id);
     return null;
   }
-  await db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(new Date(now).toISOString(), row.session_id);
-  return row;
+  entry.lastSeenMs = now;
+  if (now - entry.lastWriteMs >= LAST_SEEN_WRITE_MS) {
+    entry.lastWriteMs = now;
+    await db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(new Date(now).toISOString(), entry.row.session_id);
+  }
+  if (!sessionCache.has(tokenHash)) {
+    sweepSessionCache(now);
+    sessionCache.set(tokenHash, entry);
+  }
+  return entry.row;
 }
 
 export async function changeOwnPassword(user, currentPassword, newPassword, confirmPassword) {
@@ -129,6 +182,7 @@ export async function changeOwnPassword(user, currentPassword, newPassword, conf
     user.id,
   );
   await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+  clearSessionCache(user.id);
   await recordAudit({ actor: user, entity: 'users', recordId: user.id, action: 'password' });
   return { ok: true };
 }
@@ -227,6 +281,7 @@ export async function updateUser(id, payload, actor) {
   args.push(Number(id));
   await getDb().prepare(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`).run(...args);
   if (!active || payload.password) await getDb().prepare('DELETE FROM sessions WHERE user_id = ?').run(Number(id));
+  clearSessionCache(Number(id));
   await recordAudit({
     actor,
     entity: 'users',

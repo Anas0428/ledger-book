@@ -5,12 +5,15 @@ import { useAuth } from './AuthContext.jsx';
 const MetaContext = createContext(null);
 
 export function MetaProvider({ children }) {
-  const { user } = useAuth();
-  const [meta, setMeta] = useState(null);
+  const { user, initialMeta } = useAuth();
+  const [meta, setMeta] = useState(initialMeta || null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const defaultMeta = useRef(initialMeta || null);
   const optionsRef = useRef({});
+  const optionsInflight = useRef({});
   const [options, setOptions] = useState({});
+  const [shortcuts, setShortcuts] = useState(initialMeta?.shortcuts || []);
 
   const loadMeta = useCallback(async () => {
     setLoading(true);
@@ -18,6 +21,7 @@ export function MetaProvider({ children }) {
     try {
       const data = await api('/meta');
       setMeta(data);
+      setShortcuts(data.shortcuts || []);
     } catch (err) {
       setError(err);
     } finally {
@@ -26,13 +30,23 @@ export function MetaProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (user) loadMeta();
-    else {
+    if (!user) {
+      defaultMeta.current = null;
       setMeta(null);
+      setShortcuts([]);
       optionsRef.current = {};
+      optionsInflight.current = {};
       setOptions({});
+      return;
     }
-  }, [user, loadMeta]);
+    if (initialMeta) {
+      defaultMeta.current = initialMeta;
+      setMeta(initialMeta);
+      setShortcuts(initialMeta.shortcuts || []);
+      return;
+    }
+    if (defaultMeta.current === initialMeta) loadMeta();
+  }, [user, initialMeta, loadMeta]);
 
   const resourceMap = useMemo(() => {
     const map = {};
@@ -44,10 +58,18 @@ export function MetaProvider({ children }) {
 
   const loadOptions = useCallback(async (ref) => {
     if (optionsRef.current[ref]) return optionsRef.current[ref];
-    const data = await api(`/options/${ref}`);
-    optionsRef.current[ref] = data.options;
-    setOptions({ ...optionsRef.current });
-    return data.options;
+    if (optionsInflight.current[ref]) return optionsInflight.current[ref];
+    const request = api(`/options/${ref}`)
+      .then((data) => {
+        optionsRef.current[ref] = data.options;
+        setOptions({ ...optionsRef.current });
+        return data.options;
+      })
+      .finally(() => {
+        delete optionsInflight.current[ref];
+      });
+    optionsInflight.current[ref] = request;
+    return request;
   }, []);
 
   const createOption = useCallback(async (ref, title) => {
@@ -62,6 +84,16 @@ export function MetaProvider({ children }) {
     return option;
   }, []);
 
+  const refreshShortcuts = useCallback(async () => {
+    try {
+      const data = await api('/shortcuts');
+      setShortcuts(data.shortcuts || []);
+      return data.shortcuts || [];
+    } catch {
+      return null;
+    }
+  }, []);
+
   const value = useMemo(
     () => ({
       meta,
@@ -73,10 +105,23 @@ export function MetaProvider({ children }) {
       loadOptions,
       createOption,
       refreshMeta: loadMeta,
+      refreshShortcuts,
+      shortcuts,
       settings: meta?.settings || {},
       company: meta?.company || null,
     }),
-    [meta, loading, error, getResource, options, loadOptions, createOption, loadMeta],
+    [
+      meta,
+      loading,
+      error,
+      getResource,
+      options,
+      loadOptions,
+      createOption,
+      loadMeta,
+      refreshShortcuts,
+      shortcuts,
+    ],
   );
 
   return <MetaContext.Provider value={value}>{children}</MetaContext.Provider>;

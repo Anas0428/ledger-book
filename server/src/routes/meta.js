@@ -1,50 +1,15 @@
 import express from 'express';
-import { RESOURCES, refDefinition } from '../meta/resources.js';
-import {
-  visibleResourceMeta,
-  referenceOptions,
-  createReference,
-} from '../services/masterService.js';
+import { refDefinition } from '../meta/resources.js';
+import { referenceOptions, createReference } from '../services/masterService.js';
+import { buildMeta } from '../services/metaService.js';
 import { requirePermission } from '../middleware/auth.js';
-import { getSetting } from '../core/settings.js';
 import { getDb } from '../db/database.js';
-import { ROLES } from '../core/permissions.js';
 
 const router = express.Router();
 
 router.get('/meta', async (req, res, next) => {
   try {
-    const resources = Object.values(RESOURCES).map((resource) => {
-      const meta = visibleResourceMeta(resource, req.user);
-      if (resource.table === 'items') {
-        meta.fields = meta.fields.map((field) => {
-          if (field.custom === 1) return { ...field, label: getSetting('item.custom1_label') };
-          if (field.custom === 2) return { ...field, label: getSetting('item.custom2_label') };
-          if (field.custom === 3) return { ...field, label: getSetting('item.custom3_label') };
-          return field;
-        });
-      }
-      return meta;
-    });
-    const company = await getDb().prepare('SELECT name, currency, locale, date_format, logo_path FROM company_profile WHERE id = 1').get();
-    res.json({
-      resources,
-      company,
-      roles: ROLES,
-      settings: {
-        page_size: getSetting('ui.page_size'),
-        currency: company?.currency || 'PKR',
-        locale: company?.locale || 'en-PK',
-        date_format: company?.date_format || 'dd/MM/yyyy',
-        item_custom_labels: [
-          getSetting('item.custom1_label'),
-          getSetting('item.custom2_label'),
-          getSetting('item.custom3_label'),
-        ],
-        min_password_length: getSetting('security.min_password_length'),
-      },
-      server_time: new Date().toISOString(),
-    });
+    res.json(await buildMeta(req.user));
   } catch (error) {
     next(error);
   }

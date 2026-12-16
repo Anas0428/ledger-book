@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import archiver from 'archiver';
 import AdmZip from 'adm-zip';
 import { getDb, nowIso, todayIso, tx } from '../db/database.js';
-import { getSetting, saveSetting } from '../core/settings.js';
+import { getSetting, saveSetting, invalidateSettingsCache } from '../core/settings.js';
+import { clearSessionCache } from './authService.js';
 import { recordAudit } from '../core/audit.js';
 import { forbidden, notFound, unprocessable } from '../core/errors.js';
 import { hasPermission } from '../core/permissions.js';
@@ -274,6 +275,9 @@ export async function restoreBackup(filename, actor) {
       }
       await getDb().prepare('DELETE FROM sessions').run();
     });
+
+    invalidateSettingsCache();
+    clearSessionCache();
 
     await recordAudit({
       actor,

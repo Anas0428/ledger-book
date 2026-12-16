@@ -185,33 +185,34 @@ export async function listTrades(docType, params = {}, user) {
     args.push(partyId);
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const total = (
-    await db
-      .prepare(
-        `SELECT COUNT(*) AS n FROM ${config.table} t LEFT JOIN ${config.partyTable} p ON p.id = t.${config.partyFk} ${whereSql}`,
-      )
-      .get(...args)
-  ).n;
-
   const pageSize = Math.min(100, Math.max(1, Number(params.pageSize) || 25));
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(pages, Math.max(1, Number(params.page) || 1));
+  const requestedPage = Math.max(1, Number(params.page) || 1);
   const sortable = ['id', 'number', 'document_date', 'total', 'created_at', 'status'];
   const sort = sortable.includes(params.sort) ? params.sort : 'id';
   const dir = String(params.dir || 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
-
-  const rows = await db
-    .prepare(
-      `SELECT t.*, p.account_title AS party_account_title, p.first_name AS party_first_name, p.last_name AS party_last_name,
+  const rowsSql = `SELECT t.*, p.account_title AS party_account_title, p.first_name AS party_first_name, p.last_name AS party_last_name,
               s.slip_no, s.status AS slip_status, s.filename AS slip_filename,
               (SELECT COUNT(*) FROM ${config.linesTable} l WHERE l.${config.lineFk} = t.id) AS line_count
        FROM ${config.table} t
        LEFT JOIN ${config.partyTable} p ON p.id = t.${config.partyFk}
        LEFT JOIN slips s ON s.doc_type = ? AND s.transaction_id = t.id
        ${whereSql}
-       ORDER BY t.${sort} ${dir}, t.id ${dir} LIMIT ? OFFSET ?`,
-    )
-    .all(docType, ...args, pageSize, (page - 1) * pageSize);
+       ORDER BY t.${sort} ${dir}, t.id ${dir} LIMIT ? OFFSET ?`;
+
+  const [totalRow, initialRows] = await Promise.all([
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM ${config.table} t LEFT JOIN ${config.partyTable} p ON p.id = t.${config.partyFk} ${whereSql}`,
+      )
+      .get(...args),
+    db.prepare(rowsSql).all(docType, ...args, pageSize, (requestedPage - 1) * pageSize),
+  ]);
+  const total = totalRow.n;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(pages, requestedPage);
+  const rows = page === requestedPage
+    ? initialRows
+    : await db.prepare(rowsSql).all(docType, ...args, pageSize, (page - 1) * pageSize);
 
   return {
     rows: rows.map((row) => ({
@@ -306,32 +307,32 @@ export async function getTrade(docType, id, user) {
     )
     .get(Number(id));
   if (!row) throw notFound(`${config.title} not found`);
-  const party = await db
-    .prepare(`SELECT * FROM ${config.partyTable} WHERE id = ?`)
-    .get(Number(row[config.partyFk]));
-  const lines = await db
-    .prepare(
-      `SELECT l.*, i.title AS item_title, i.manual_code AS item_code, m.abbreviation AS measure_abbreviation
-       FROM ${config.linesTable} l
-       LEFT JOIN items i ON i.id = l.item_id
-       LEFT JOIN measures m ON m.id = i.measure_id
-       WHERE l.${config.lineFk} = ? ORDER BY l.sort_order, l.id`,
-    )
-    .all(row.id);
-  const slip = await db
-    .prepare(
-      `SELECT s.*, g.full_name AS generated_by_name, e.full_name AS last_exported_by_name
-       FROM slips s LEFT JOIN users g ON g.id = s.generated_by LEFT JOIN users e ON e.id = s.last_exported_by
-       WHERE s.doc_type = ? AND s.transaction_id = ?`,
-    )
-    .get(docType, row.id);
-  const ledger = await db
-    .prepare(
-      `SELECT m.*, a.code AS current_account_code, a.title AS current_account_name
-       FROM account_movements m LEFT JOIN accounts a ON a.id = m.account_id
-       WHERE m.source_type = ? AND m.source_id = ? ORDER BY m.id`,
-    )
-    .all(docType, row.id);
+  const [party, lines, slip, ledger] = await Promise.all([
+    db.prepare(`SELECT * FROM ${config.partyTable} WHERE id = ?`).get(Number(row[config.partyFk])),
+    db
+      .prepare(
+        `SELECT l.*, i.title AS item_title, i.manual_code AS item_code, m.abbreviation AS measure_abbreviation
+         FROM ${config.linesTable} l
+         LEFT JOIN items i ON i.id = l.item_id
+         LEFT JOIN measures m ON m.id = i.measure_id
+         WHERE l.${config.lineFk} = ? ORDER BY l.sort_order, l.id`,
+      )
+      .all(row.id),
+    db
+      .prepare(
+        `SELECT s.*, g.full_name AS generated_by_name, e.full_name AS last_exported_by_name
+         FROM slips s LEFT JOIN users g ON g.id = s.generated_by LEFT JOIN users e ON e.id = s.last_exported_by
+         WHERE s.doc_type = ? AND s.transaction_id = ?`,
+      )
+      .get(docType, row.id),
+    db
+      .prepare(
+        `SELECT m.*, a.code AS current_account_code, a.title AS current_account_name
+         FROM account_movements m LEFT JOIN accounts a ON a.id = m.account_id
+         WHERE m.source_type = ? AND m.source_id = ? ORDER BY m.id`,
+      )
+      .all(docType, row.id),
+  ]);
 
   return {
     transaction: mapTransaction(row),

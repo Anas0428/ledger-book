@@ -15,5 +15,18 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const path = id.replace(/\\/g, '/');
+          if (!path.includes('node_modules')) return undefined;
+          if (path.includes('/react-router') || /\/react(-dom)?\//.test(path) || path.includes('/scheduler/')) {
+            return 'react-vendor';
+          }
+          if (path.includes('/lucide-react/')) return 'icons';
+          return undefined;
+        },
+      },
+    },
   },
 });

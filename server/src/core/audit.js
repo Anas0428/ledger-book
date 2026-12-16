@@ -105,12 +105,15 @@ export async function listAuditEvents(filters = {}) {
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const page = Math.max(1, Number(filters.page) || 1);
   const pageSize = Math.min(200, Math.max(1, Number(filters.pageSize) || 50));
-  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM audit_events ${whereSql}`).get(...args)).n;
-  const rows = await db
-    .prepare(
-      `SELECT * FROM audit_events ${whereSql}
-       ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`,
-    )
-    .all(...args, pageSize, (page - 1) * pageSize);
+  const [totalRow, rows] = await Promise.all([
+    db.prepare(`SELECT COUNT(*) AS n FROM audit_events ${whereSql}`).get(...args),
+    db
+      .prepare(
+        `SELECT * FROM audit_events ${whereSql}
+         ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`,
+      )
+      .all(...args, pageSize, (page - 1) * pageSize),
+  ]);
+  const total = totalRow.n;
   return { rows, total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) };
 }
