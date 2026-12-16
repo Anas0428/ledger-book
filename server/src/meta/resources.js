@@ -25,6 +25,27 @@ export const REFS = {
   brands: { table: 'brands', column: 'title', label: 'Brand / company', inline: true },
   accounts: { table: 'accounts', column: 'title', label: 'Account', inline: false },
   banks: { table: 'banks', column: 'name', label: 'Bank', inline: false },
+  customers: {
+    table: 'customers',
+    column: 'first_name',
+    labelSql: "COALESCE(NULLIF(trim(account_title), ''), trim(first_name || ' ' || COALESCE(last_name, '')))",
+    label: 'Customer',
+    inline: false,
+  },
+  suppliers: {
+    table: 'suppliers',
+    column: 'first_name',
+    labelSql: "COALESCE(NULLIF(trim(account_title), ''), trim(first_name || ' ' || COALESCE(last_name, '')))",
+    label: 'Supplier',
+    inline: false,
+  },
+  items: {
+    table: 'items',
+    column: 'title',
+    labelSql: "title || CASE WHEN manual_code IS NOT NULL AND trim(manual_code) <> '' THEN ' (' || manual_code || ')' ELSE '' END",
+    label: 'Item',
+    inline: false,
+  },
 };
 
 const date = (name, label, extra = {}) => ({
@@ -176,7 +197,7 @@ const ITEM_FIELDS = [
 
 const ACCOUNT_FIELDS = [
   text('code', 'Account code', { max: 40, section: 'Account' }),
-  text('title', 'Account title', { required: true, max: 200, section: 'Account' }),
+  text('title', 'Account name', { required: true, max: 200, section: 'Account' }),
   {
     name: 'classification',
     label: 'Classification',
@@ -368,7 +389,7 @@ export const RESOURCES = {
     description: 'Account hierarchy, classifications and balance movements.',
     permission: { read: 'accounts.read', write: 'accounts.write' },
     fields: ACCOUNT_FIELDS,
-    listColumns: ['code', 'title', 'classification', 'opening_balance', 'is_expense', 'is_shareholder'],
+    listColumns: ['code', 'title', 'parent_id', 'classification', 'opening_balance', 'is_expense', 'is_shareholder'],
     searchFields: ['code', 'title'],
     sortable: ['id', 'code', 'title', 'classification', 'created_at'],
     filters: [

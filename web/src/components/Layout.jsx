@@ -14,6 +14,8 @@ import {
   DatabaseBackup,
   Search,
   BookOpen,
+  FileText,
+  ReceiptText,
   LogOut,
   Menu,
   X,
@@ -42,7 +44,11 @@ const NAV_MAIN = [
 ];
 
 const NAV_FINANCE = [
-  { to: '/accounts', label: 'Chart of accounts', icon: Landmark },
+  { to: '/sales', label: 'Sales slips', icon: FileText, permission: 'sales.read' },
+  { to: '/purchases', label: 'Purchase slips', icon: FileText, permission: 'purchases.read' },
+  { to: '/general-ledger', label: 'General ledger', icon: BookOpen, permission: 'ledger.read' },
+  { to: '/accounts', label: 'Chart of accounts', icon: Landmark, permission: 'accounts.read' },
+  { to: '/expense-accounts', label: 'Expense accounts', icon: ReceiptText, permission: 'accounts.read' },
   { to: '/search-rate', label: 'Search rate', icon: Search },
 ];
 
@@ -58,6 +64,9 @@ const TITLES = {
   '/items': 'Items',
   '/items/new': 'New item',
   '/stock-audits': 'Stock audits',
+  '/sales': 'Sales slips',
+  '/purchases': 'Purchase slips',
+  '/general-ledger': 'General ledger',
   '/reports': 'Reports',
   '/reports/customers': 'Customer reports',
   '/reports/suppliers': 'Supplier reports',
@@ -65,7 +74,8 @@ const TITLES = {
   '/reports/demand': 'Demand list',
   '/accounts': 'Chart of accounts',
   '/accounts/new': 'New account',
-  '/expense-accounts': 'Expense accounts',
+  '/expense-accounts': 'Expense accounts management',
+  '/expense-accounts-management': 'Expense accounts management',
   '/expense-accounts/new': 'New expense account',
   '/shareholders-accounts': 'Shareholders accounts',
   '/shareholders-accounts/new': 'New shareholder account',
@@ -106,6 +116,8 @@ function pageTitle(pathname) {
   if (/^\/suppliers\/\d+/.test(pathname)) return 'Supplier details';
   if (/^\/employees\/\d+/.test(pathname)) return 'Employee details';
   if (/^\/items\/\d+/.test(pathname)) return 'Item details';
+  if (/^\/sales\/\d+/.test(pathname)) return 'Sales slip';
+  if (/^\/purchases\/\d+/.test(pathname)) return 'Purchase slip';
   if (/^\/accounts\/\d+/.test(pathname)) return 'Account ledger';
   if (/^\/users\/\d+/.test(pathname)) return 'User details';
   if (/^\/stock-audits\/\d+/.test(pathname)) return 'Stock audit';
@@ -203,7 +215,7 @@ export default function Layout() {
             <NavItem key={item.to} item={item} />
           ))}
           <div className="nav-section">Finance</div>
-          {NAV_FINANCE.map((item) => (
+          {NAV_FINANCE.filter((item) => !item.permission || has(item.permission)).map((item) => (
             <NavItem key={item.to} item={item} />
           ))}
           <div className="nav-section">System</div>

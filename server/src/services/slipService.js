@@ -1,0 +1,715 @@
+import PDFDocument from 'pdfkit';
+import { getDb, nowIso, tx } from '../db/database.js';
+import { recordAudit } from '../core/audit.js';
+import { forbidden, notFound } from '../core/errors.js';
+import { hasPermission } from '../core/permissions.js';
+import { fromMinor } from '../core/money.js';
+
+export const SLIP_TEMPLATE_VERSION = 1;
+
+const DOC_CONFIG = {
+  sale: {
+    docType: 'sale',
+    table: 'sales_transactions',
+    linesTable: 'sale_lines',
+    lineFk: 'sale_id',
+    partyTable: 'customers',
+    partyFk: 'customer_id',
+    priceColumn: 'unit_price',
+    slipPrefix: 'SS',
+    filePrefix: 'sales-slip',
+    title: 'SALES SLIP',
+    partyLabel: 'Bill To',
+    rateLabel: 'Unit Price',
+  },
+  purchase: {
+    docType: 'purchase',
+    table: 'purchase_transactions',
+    linesTable: 'purchase_lines',
+    lineFk: 'purchase_id',
+    partyTable: 'suppliers',
+    partyFk: 'supplier_id',
+    priceColumn: 'unit_cost',
+    slipPrefix: 'PS',
+    filePrefix: 'purchase-slip',
+    title: 'PURCHASE SLIP',
+    partyLabel: 'Supplier',
+    rateLabel: 'Unit Cost',
+  },
+};
+
+export function docConfig(docType) {
+  const config = DOC_CONFIG[docType];
+  if (!config) throw notFound('Unknown slip document type');
+  return config;
+}
+
+function assertSlipRead(user) {
+  if (!hasPermission(user, 'slips.read')) throw forbidden('You do not have permission to view slips.');
+}
+function assertSlipGenerate(user) {
+  if (!hasPermission(user, 'slips.generate')) throw forbidden('You do not have permission to generate slips.');
+}
+function assertSlipExport(user) {
+  if (!hasPermission(user, 'slips.export')) throw forbidden('You do not have permission to export or share slips.');
+}
+
+export function sanitizeFilename(name) {
+  const cleaned = String(name || '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
+    .replace(/^\.+/, '')
+    .replace(/-+/g, '-')
+    .slice(0, 180);
+  const base = cleaned.replace(/\.pdf$/i, '');
+  return `${base || 'document'}.pdf`;
+}
+
+export function slipNumberFor(docType, transactionId) {
+  const config = docConfig(docType);
+  return `${config.slipPrefix}-${String(Number(transactionId)).padStart(6, '0')}`;
+}
+
+export function slipFilename(docType, slipNo) {
+  const config = docConfig(docType);
+  return sanitizeFilename(`${config.filePrefix}-${slipNo}.pdf`);
+}
+
+export function slipMetadata(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    slip_no: row.slip_no,
+    doc_type: row.doc_type,
+    transaction_id: row.transaction_id,
+    transaction_number: row.transaction_number,
+    status: row.status,
+    filename: row.filename,
+    size_bytes: row.size_bytes,
+    template_version: row.template_version,
+    version: row.version,
+    generated_by: row.generated_by,
+    generated_by_name: row.generated_by_name || null,
+    generated_at: row.generated_at,
+    saved_by: row.saved_by,
+    saved_at: row.saved_at,
+    last_exported_by: row.last_exported_by,
+    last_exported_by_name: row.last_exported_by_name || null,
+    last_exported_at: row.last_exported_at,
+    cancelled_by: row.cancelled_by,
+    cancelled_at: row.cancelled_at,
+    updated_at: row.updated_at,
+  };
+}
+
+async function loadCompany() {
+  const db = getDb();
+  const company = await db.prepare('SELECT * FROM company_profile WHERE id = 1').get();
+  let logo = null;
+  if (company?.logo_path) {
+    const file = await db
+      .prepare('SELECT content_type, data FROM uploaded_files WHERE name = ?')
+      .get(company.logo_path);
+    if (file?.data) logo = { data: file.data, contentType: file.content_type };
+  }
+  return { company: company || { name: 'Ledger Book', currency: 'PKR' }, logo };
+}
+
+export async function loadTradeDocument(docType, transactionId) {
+  const config = docConfig(docType);
+  const db = getDb();
+  const transaction = await db
+    .prepare(`SELECT * FROM ${config.table} WHERE id = ?`)
+    .get(Number(transactionId));
+  if (!transaction) {
+    throw notFound(docType === 'sale' ? 'Sale not found' : 'Purchase not found');
+  }
+  const party = await db
+    .prepare(`SELECT * FROM ${config.partyTable} WHERE id = ?`)
+    .get(Number(transaction[config.partyFk]));
+  const lines = await db
+    .prepare(`SELECT * FROM ${config.linesTable} WHERE ${config.lineFk} = ? ORDER BY sort_order, id`)
+    .all(transaction.id);
+  return { transaction, party, lines };
+}
+
+function partyName(party) {
+  if (!party) return '';
+  if (party.account_title && String(party.account_title).trim()) return String(party.account_title).trim();
+  return [party.first_name, party.last_name].filter(Boolean).join(' ').trim();
+}
+
+function formatAmount(minor, currency = 'PKR') {
+  const n = Number(fromMinor(minor || 0, 'money') || 0);
+  const formatted = new Intl.NumberFormat('en-PK', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n);
+  return `${currency} ${formatted}`;
+}
+
+function formatNumber(minor) {
+  return new Intl.NumberFormat('en-PK', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(fromMinor(minor || 0, 'money') || 0));
+}
+
+function formatQty(minor) {
+  return new Intl.NumberFormat('en-PK', { maximumFractionDigits: 3 }).format(
+    Number(fromMinor(minor || 0, 'qty') || 0),
+  );
+}
+
+function formatDate(value) {
+  if (!value) return '';
+  const text = String(value).slice(0, 10);
+  const parts = text.split('-');
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : text;
+}
+
+export async function renderSlipPdf({ docType, transaction, party, lines, slipNo, companyInfo }) {
+  const config = docConfig(docType);
+  const { company, logo } = companyInfo || (await loadCompany());
+  const currency = company?.currency || 'PKR';
+  const resolvedSlipNo = slipNo || slipNumberFor(docType, transaction.id);
+  const generatedAt = nowIso();
+
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({
+      size: 'A4',
+      margin: 36,
+      bufferPages: true,
+      info: {
+        Title: `${config.title} ${resolvedSlipNo}`,
+        Author: company?.name || 'Ledger Book',
+        Subject: config.title,
+        Creator: 'Ledger Book',
+      },
+    });
+    const chunks = [];
+    doc.on('data', (chunk) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    try {
+      const pageWidth = doc.page.width - 72;
+      const startX = 36;
+      const rightX = 360;
+      const rightWidth = doc.page.width - 36 - rightX;
+      const configLines = [];
+      let y = 36;
+      let leftEnd = y;
+
+      if (logo?.data) {
+        try {
+          doc.image(logo.data, startX, y, { fit: [46, 46] });
+        } catch {
+          /* ignore unreadable logo */
+        }
+      }
+      const headerTextX = logo?.data ? startX + 56 : startX;
+      const headerTextWidth = Math.max(120, rightX - 12 - headerTextX);
+      doc.font('Helvetica-Bold').fontSize(18).fillColor('#111827');
+      doc.text(company?.name || 'Ledger Book', headerTextX, y, { width: headerTextWidth });
+      leftEnd = Math.max(leftEnd, doc.y);
+      doc.font('Helvetica').fontSize(8.5).fillColor('#374151');
+      const companyLines = [
+        company?.legal_name,
+        company?.address,
+        [company?.city, company?.country].filter(Boolean).join(', '),
+        company?.phone ? `Phone: ${company.phone}` : null,
+        company?.email ? `Email: ${company.email}` : null,
+        company?.ntn ? `NTN: ${company.ntn}` : null,
+      ].filter((line) => line && String(line).trim());
+      for (const line of companyLines) {
+        doc.text(String(line), headerTextX, doc.y, { width: headerTextWidth });
+        leftEnd = doc.y;
+      }
+
+      doc.font('Helvetica-Bold').fontSize(17).fillColor('#1f2937');
+      doc.text(config.title, rightX, 36, { width: rightWidth, align: 'right' });
+      let rightEnd = doc.y + 2;
+      doc.font('Helvetica').fontSize(9).fillColor('#374151');
+      const rightLines = [
+        `Slip No: ${resolvedSlipNo}`,
+        `Transaction No: ${transaction.number}`,
+        `Date: ${formatDate(transaction.document_date)}`,
+        `Status: ${String(transaction.status || 'finalized').toUpperCase()}`,
+      ];
+      for (const line of rightLines) {
+        doc.text(line, rightX, rightEnd, { width: rightWidth, align: 'right' });
+        rightEnd = doc.y;
+      }
+      if (transaction.status === 'cancelled') {
+        doc.save();
+        doc.rect(rightX + rightWidth - 128, rightEnd + 8, 128, 26).fillAndStroke('#fee2e2', '#dc2626');
+        doc.font('Helvetica-Bold').fontSize(12).fillColor('#b91c1c');
+        doc.text('CANCELLED', rightX + rightWidth - 128, rightEnd + 15, {
+          width: 128,
+          align: 'center',
+        });
+        doc.restore();
+        rightEnd += 42;
+      }
+
+      y = Math.max(leftEnd, rightEnd) + 12;
+      doc.moveTo(startX, y).lineTo(doc.page.width - 36, y).lineWidth(1).strokeColor('#d1d5db').stroke();
+      y += 12;
+
+      // Party and document details
+      doc.font('Helvetica-Bold').fontSize(8).fillColor('#6b7280');
+      doc.text(config.partyLabel.toUpperCase(), startX, y, { width: pageWidth / 2 });
+      let py = doc.y + 2;
+      doc.font('Helvetica-Bold').fontSize(10).fillColor('#111827');
+      doc.text(partyName(party) || '—', startX, py, { width: pageWidth / 2 - 10 });
+      py = doc.y + 1;
+      doc.font('Helvetica').fontSize(8.5).fillColor('#374151');
+      const partyLines = [
+        party?.mobile ? `Mobile: ${party.mobile}` : null,
+        party?.email ? `Email: ${party.email}` : null,
+        party?.address ? `Address: ${party.address}` : null,
+        party?.manual_code ? `Code: ${party.manual_code}` : null,
+        party?.ntn ? `NTN: ${party.ntn}` : null,
+        party?.cnic ? `CNIC: ${party.cnic}` : null,
+        party?.bank_name ? `Bank: ${party.bank_name}` : null,
+        party?.bank_account_number ? `Account: ${party.bank_account_number}` : null,
+      ].filter(Boolean);
+      for (const line of partyLines) {
+        doc.text(String(line), startX, py, { width: pageWidth / 2 - 10 });
+        py = doc.y;
+      }
+      let partyEnd = py;
+
+      doc.font('Helvetica-Bold').fontSize(8).fillColor('#6b7280');
+      doc.text('DOCUMENT DETAILS', startX + pageWidth / 2, y, { width: pageWidth / 2, align: 'right' });
+      doc.font('Helvetica').fontSize(8.5).fillColor('#374151');
+      doc.text(
+        `Generated: ${new Date(generatedAt).toLocaleString('en-PK')}`,
+        startX + pageWidth / 2,
+        y + 13,
+        { width: pageWidth / 2, align: 'right' },
+      );
+      doc.text(`Currency: ${currency}`, startX + pageWidth / 2, doc.y + 1, {
+        width: pageWidth / 2,
+        align: 'right',
+      });
+      doc.text(`Template: v${SLIP_TEMPLATE_VERSION}`, startX + pageWidth / 2, doc.y + 1, {
+        width: pageWidth / 2,
+        align: 'right',
+      });
+      partyEnd = Math.max(partyEnd, doc.y);
+      y = partyEnd + 14;
+
+      // Items table
+      const columns = [
+        { key: 'idx', label: '#', width: 22, align: 'left' },
+        { key: 'description', label: 'Description', width: 0, align: 'left' },
+        { key: 'qty', label: 'Qty', width: 44, align: 'right' },
+        { key: 'unit', label: 'Unit', width: 38, align: 'left' },
+        { key: 'rate', label: config.rateLabel, width: 66, align: 'right' },
+        { key: 'discount', label: 'Discount', width: 56, align: 'right' },
+        { key: 'amount', label: 'Line Total', width: 74, align: 'right' },
+      ];
+      const fixedWidth = columns.reduce((sum, col) => sum + col.width, 0);
+      columns[1].width = Math.max(120, pageWidth - fixedWidth);
+      const totalWidth = columns.reduce((sum, col) => sum + col.width, 0);
+      const columnX = [];
+      let cursorX = startX;
+      for (const column of columns) {
+        columnX.push(cursorX);
+        cursorX += column.width;
+      }
+
+      const drawTableHeader = (headerY) => {
+        doc.rect(startX, headerY, totalWidth, 20).fill('#1f2937');
+        doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
+        columns.forEach((column, index) => {
+          doc.text(column.label, columnX[index] + 4, headerY + 6, {
+            width: column.width - 8,
+            align: column.align,
+            lineBreak: false,
+            ellipsis: true,
+          });
+        });
+        return headerY + 20;
+      };
+
+      y = drawTableHeader(y);
+
+      lines.forEach((line, index) => {
+        const values = {
+          idx: String(index + 1),
+          description: line.description || '',
+          qty: formatQty(line.qty),
+          unit: line.unit || '',
+          rate: formatNumber(line[config.priceColumn]),
+          discount: formatNumber(line.discount),
+          amount: formatNumber(line.line_total),
+        };
+        doc.font('Helvetica').fontSize(8);
+        const heights = columns.map((column) =>
+          doc.heightOfString(values[column.key], { width: column.width - 8 }),
+        );
+        const rowHeight = Math.max(16, ...heights) + 6;
+        if (y + rowHeight > doc.page.height - 74) {
+          doc.addPage();
+          y = drawTableHeader(36);
+        }
+        if (index % 2 === 0) doc.rect(startX, y, totalWidth, rowHeight).fill('#f3f4f6');
+        doc.fillColor('#111827');
+        columns.forEach((column, colIndex) => {
+          doc.font(column.key === 'description' ? 'Helvetica' : 'Helvetica').fontSize(8);
+          doc.fillColor('#111827');
+          doc.text(values[column.key], columnX[colIndex] + 4, y + 4, {
+            width: column.width - 8,
+            align: column.align,
+          });
+        });
+        doc.moveTo(startX, y + rowHeight).lineTo(startX + totalWidth, y + rowHeight).lineWidth(0.4).strokeColor('#e5e7eb').stroke();
+        y += rowHeight;
+      });
+
+      if (!lines.length) {
+        doc.fillColor('#6b7280').fontSize(9).text('No line items.', startX + 4, y + 8);
+        y += 24;
+      }
+
+      y += 10;
+      const totalsRows = [
+        ['Subtotal', transaction.subtotal],
+        ['Discount', transaction.discount_total],
+        ['Tax', transaction.tax_total],
+        ['Additional charges', transaction.additional_charges],
+      ];
+      const totalsBoxWidth = 235;
+      const totalsX = doc.page.width - 36 - totalsBoxWidth;
+      const neededHeight = totalsRows.length * 15 + 44;
+      if (y + neededHeight > doc.page.height - 60) {
+        doc.addPage();
+        y = 36;
+      }
+      const totalsStartY = y;
+      doc.font('Helvetica').fontSize(9).fillColor('#374151');
+      totalsRows.forEach(([label, value]) => {
+        doc.text(label, totalsX, y, { width: 120 });
+        doc.text(formatAmount(value, currency), totalsX + 105, y, { width: totalsBoxWidth - 105, align: 'right' });
+        y += 15;
+      });
+      y += 2;
+      doc.moveTo(totalsX, y).lineTo(totalsX + totalsBoxWidth, y).lineWidth(0.8).strokeColor('#9ca3af').stroke();
+      y += 6;
+      doc.font('Helvetica-Bold').fontSize(11).fillColor('#111827');
+      doc.text('Total', totalsX, y, { width: 100 });
+      doc.text(formatAmount(transaction.total, currency), totalsX + 90, y, {
+        width: totalsBoxWidth - 90,
+        align: 'right',
+      });
+      y += 22;
+
+      if (transaction.notes || transaction.cancel_reason) {
+        y = Math.max(y, totalsStartY) + 4;
+        if (y > doc.page.height - 90) {
+          doc.addPage();
+          y = 36;
+        }
+        doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#374151');
+        doc.text('Notes', startX, y, { width: pageWidth });
+        y = doc.y + 2;
+        doc.font('Helvetica').fontSize(8.5).fillColor('#4b5563');
+        doc.text(transaction.notes || '', startX, y, { width: pageWidth });
+        y = doc.y + 4;
+        if (transaction.cancel_reason) {
+          doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#b91c1c');
+          doc.text('Cancellation reason', startX, y, { width: pageWidth });
+          doc.font('Helvetica').fontSize(8.5).fillColor('#7f1d1d');
+          doc.text(transaction.cancel_reason, startX, doc.y + 1, { width: pageWidth });
+          y = doc.y;
+        }
+      }
+
+      const range = doc.bufferedPageRange();
+      for (let i = 0; i < range.count; i += 1) {
+        doc.switchToPage(range.start + i);
+        const footerY = doc.page.height - 26;
+        doc.font('Helvetica').fontSize(7).fillColor('#6b7280');
+        doc.text(
+          `Generated by Ledger Book · ${new Date(generatedAt).toISOString()} · ${config.title}`,
+          startX,
+          footerY,
+          { width: pageWidth - 70, lineBreak: false },
+        );
+        doc.text(`Page ${i + 1} of ${range.count}`, doc.page.width - 36 - 70, footerY, {
+          width: 70,
+          align: 'right',
+          lineBreak: false,
+        });
+      }
+      doc.end();
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+export async function saveSlip(docType, transactionId, user, { regenerate = false, reason = null } = {}) {
+  assertSlipGenerate(user);
+  const config = docConfig(docType);
+  const db = getDb();
+  const { transaction, party, lines } = await loadTradeDocument(docType, transactionId);
+  const existing = await db
+    .prepare('SELECT * FROM slips WHERE doc_type = ? AND transaction_id = ?')
+    .get(docType, transaction.id);
+
+  if (existing && !regenerate) {
+    return { ...slipMetadata(existing), regenerated: false, already_exists: true };
+  }
+
+  const slipNo = existing?.slip_no || slipNumberFor(docType, transaction.id);
+  const filename = slipFilename(docType, slipNo);
+  const companyInfo = await loadCompany();
+  const pdf = await renderSlipPdf({
+    docType,
+    transaction,
+    party,
+    lines,
+    slipNo,
+    companyInfo,
+  });
+  const at = nowIso();
+  const slipStatus = transaction.status === 'cancelled' ? 'cancelled' : 'active';
+
+  let row;
+  if (existing) {
+    row = await tx(async () => {
+      // Preserve the previous finalized PDF as an immutable revision.
+      await db
+        .prepare(
+          `INSERT INTO slip_revisions
+             (slip_id, slip_no, version, filename, pdf_data, size_bytes, template_version, replaced_by, replaced_at, reason)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          existing.id,
+          existing.slip_no,
+          existing.version,
+          existing.filename,
+          existing.pdf_data,
+          existing.size_bytes,
+          existing.template_version,
+          user.id,
+          at,
+          String(reason || '').trim() || 'Slip regenerated',
+        );
+      return db
+        .prepare(
+          `UPDATE slips
+           SET transaction_number = ?, status = ?, filename = ?, pdf_data = ?, size_bytes = ?,
+               version = version + 1, saved_by = ?, saved_at = ?, updated_at = ?,
+               template_version = ?
+           WHERE id = ? RETURNING *`,
+        )
+        .get(
+          transaction.number,
+          slipStatus,
+          filename,
+          pdf,
+          pdf.length,
+          user.id,
+          at,
+          at,
+          SLIP_TEMPLATE_VERSION,
+          existing.id,
+        );
+    });
+    await recordAudit({
+      actor: user,
+      entity: 'slips',
+      recordId: row.slip_no,
+      action: 'slip_regenerated',
+      before: { version: existing.version, size_bytes: existing.size_bytes },
+      after: {
+        slip_id: row.id,
+        slip_no: row.slip_no,
+        filename: row.filename,
+        doc_type: docType,
+        transaction_id: transaction.id,
+        transaction_number: transaction.number,
+        version: row.version,
+        size_bytes: row.size_bytes,
+      },
+    });
+    return { ...slipMetadata(row), regenerated: true, already_exists: true };
+  }
+
+  row = await db
+    .prepare(
+      `INSERT INTO slips
+         (slip_no, doc_type, transaction_id, transaction_number, status, filename, pdf_data, size_bytes,
+          template_version, version, generated_by, generated_at, saved_by, saved_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?) RETURNING *`,
+    )
+    .get(
+      slipNo,
+      docType,
+      transaction.id,
+      transaction.number,
+      slipStatus,
+      filename,
+      pdf,
+      pdf.length,
+      SLIP_TEMPLATE_VERSION,
+      user.id,
+      at,
+      user.id,
+      at,
+      at,
+    );
+  await recordAudit({
+    actor: user,
+    entity: 'slips',
+    recordId: row.slip_no,
+    action: 'slip_generated',
+    after: {
+      slip_id: row.id,
+      slip_no: row.slip_no,
+      filename: row.filename,
+      doc_type: docType,
+      transaction_id: transaction.id,
+      transaction_number: transaction.number,
+      version: row.version,
+      size_bytes: row.size_bytes,
+    },
+  });
+  return { ...slipMetadata(row), regenerated: false, already_exists: false };
+}
+
+export async function getSlipMetadata(docType, transactionId, user) {
+  assertSlipRead(user);
+  configCheck(docType);
+  const row = await getDb()
+    .prepare(
+      `SELECT s.*, g.full_name AS generated_by_name, e.full_name AS last_exported_by_name
+       FROM slips s
+       LEFT JOIN users g ON g.id = s.generated_by
+       LEFT JOIN users e ON e.id = s.last_exported_by
+       WHERE s.doc_type = ? AND s.transaction_id = ?`,
+    )
+    .get(docType, Number(transactionId));
+  if (!row) throw notFound('No slip has been generated for this transaction.');
+  return slipMetadata(row);
+}
+
+function configCheck(docType) {
+  docConfig(docType);
+}
+
+export async function getSlipPdf(docType, transactionId, user, { recordExport = true, method = 'download' } = {}) {
+  assertSlipExport(user);
+  configCheck(docType);
+  const db = getDb();
+  const row = await db
+    .prepare('SELECT * FROM slips WHERE doc_type = ? AND transaction_id = ?')
+    .get(docType, Number(transactionId));
+  if (!row) throw notFound('No saved slip PDF exists for this transaction. Generate the slip first.');
+  if (recordExport) {
+    const at = nowIso();
+    await db
+      .prepare('UPDATE slips SET last_exported_by = ?, last_exported_at = ? WHERE id = ?')
+      .run(user.id, at, row.id);
+    await recordAudit({
+      actor: user,
+      entity: 'slips',
+      recordId: row.slip_no,
+      action: 'slip_exported',
+      after: {
+        slip_id: row.id,
+        slip_no: row.slip_no,
+        filename: row.filename,
+        doc_type: docType,
+        transaction_id: row.transaction_id,
+        transaction_number: row.transaction_number,
+        method,
+        size_bytes: row.size_bytes,
+      },
+    });
+  }
+  return {
+    buffer: row.pdf_data,
+    filename: row.filename,
+    contentType: 'application/pdf',
+    slipNo: row.slip_no,
+  };
+}
+
+export async function previewSlipPdf(docType, transactionId, user) {
+  assertSlipRead(user);
+  configCheck(docType);
+  const { transaction, party, lines } = await loadTradeDocument(docType, transactionId);
+  const companyInfo = await loadCompany();
+  const existing = await getDb()
+    .prepare('SELECT slip_no FROM slips WHERE doc_type = ? AND transaction_id = ?')
+    .get(docType, transaction.id);
+  const slipNo = existing?.slip_no || slipNumberFor(docType, transaction.id);
+  const buffer = await renderSlipPdf({ docType, transaction, party, lines, slipNo, companyInfo });
+  return { buffer, filename: slipFilename(docType, slipNo), slipNo };
+}
+
+export async function recordSlipShare(docType, transactionId, user, payload = {}) {
+  assertSlipExport(user);
+  configCheck(docType);
+  const row = await getDb()
+    .prepare('SELECT * FROM slips WHERE doc_type = ? AND transaction_id = ?')
+    .get(docType, Number(transactionId));
+  if (!row) throw notFound('No saved slip PDF exists for this transaction. Generate the slip first.');
+  const method = String(payload.method || 'operating-system-share').slice(0, 80);
+  const success = payload.success !== false;
+  const reason = payload.error ? String(payload.error).slice(0, 500) : null;
+  await recordAudit({
+    actor: user,
+    entity: 'slips',
+    recordId: row?.slip_no || null,
+    action: success ? 'slip_shared' : 'slip_share_failed',
+    after: {
+      slip_id: row?.id ?? null,
+      slip_no: row?.slip_no ?? null,
+      doc_type: docType,
+      transaction_id: Number(transactionId),
+      filename: row?.filename ?? null,
+      method,
+      success,
+      error: reason,
+    },
+    reason,
+  });
+  return { ok: true };
+}
+
+export async function cancelSlip(docType, transactionId, user, reason, at = nowIso()) {
+  const db = getDb();
+  const row = await db
+    .prepare('SELECT * FROM slips WHERE doc_type = ? AND transaction_id = ?')
+    .get(docType, Number(transactionId));
+  if (!row || row.status === 'cancelled') return false;
+  await db
+    .prepare(
+      `UPDATE slips SET status = 'cancelled', cancelled_by = ?, cancelled_at = ?, updated_at = ? WHERE id = ?`,
+    )
+    .run(user.id, at, at, row.id);
+  await recordAudit({
+    actor: user,
+    entity: 'slips',
+    recordId: row.slip_no,
+    action: 'slip_cancelled',
+    before: { status: row.status },
+    after: {
+      slip_id: row.id,
+      slip_no: row.slip_no,
+      doc_type: docType,
+      transaction_id: row.transaction_id,
+      transaction_number: row.transaction_number,
+      status: 'cancelled',
+    },
+    reason,
+  });
+  return true;
+}

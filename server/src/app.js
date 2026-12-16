@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { WEB_DIST, IS_TEST } from './config.js';
+import { ensureSchema } from './db/database.js';
 import { loadUser, requireAuth, csrfGuard } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 
@@ -18,6 +19,10 @@ import auditRouter from './routes/audit.js';
 import backupRouter from './routes/backup.js';
 import stockAuditsRouter from './routes/stockAudits.js';
 import uploadsRouter from './routes/uploads.js';
+import salesRouter from './routes/sales.js';
+import purchasesRouter from './routes/purchases.js';
+import ledgerRouter from './routes/ledger.js';
+import expenseMappingsRouter from './routes/expenseMappings.js';
 
 export function createApp() {
   const app = express();
@@ -39,6 +44,16 @@ export function createApp() {
     next();
   });
 
+  // Keep the schema up to date on serverless cold starts and local restarts.
+  app.use('/api', async (req, res, next) => {
+    try {
+      await ensureSchema();
+      next();
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // Public endpoints.
   app.use('/api', csrfGuard);
   app.use('/api/health', healthRouter);
@@ -54,6 +69,10 @@ export function createApp() {
   app.use('/api/audit', auditRouter);
   app.use('/api/backup', backupRouter);
   app.use('/api/stock-audits', stockAuditsRouter);
+  app.use('/api/sales', salesRouter);
+  app.use('/api/purchases', purchasesRouter);
+  app.use('/api/ledger', ledgerRouter);
+  app.use('/api/expense-mappings', expenseMappingsRouter);
   app.use('/api', uploadsRouter);
   app.use('/api', resourcesRouter);
 

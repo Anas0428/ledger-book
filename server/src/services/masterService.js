@@ -300,6 +300,28 @@ async function writeAudit(actor, resource, recordId, action, before, after, reas
   });
 }
 
+async function validateAccountParent(data, existingId = null) {
+  if (!data || data.parent_id === undefined || data.parent_id === null) return;
+  const parentId = Number(data.parent_id);
+  if (existingId && parentId === Number(existingId)) {
+    throw unprocessable('An account cannot be its own parent.', { parent_id: 'Select a different parent account.' });
+  }
+  let cursor = parentId;
+  const seen = new Set();
+  while (cursor) {
+    if (existingId && cursor === Number(existingId)) {
+      throw unprocessable('This parent would create a circular account hierarchy.', {
+        parent_id: 'Select a parent that is not a descendant of this account.',
+      });
+    }
+    if (seen.has(cursor)) break;
+    seen.add(cursor);
+    const row = await getDb().prepare('SELECT parent_id FROM accounts WHERE id = ?').get(cursor);
+    if (!row) break;
+    cursor = row.parent_id ? Number(row.parent_id) : null;
+  }
+}
+
 export async function createRecord(resource, payload, user) {
   assertWrite(resource, user);
   const { data, extras } = validatePayload(resource, payload, { user });
@@ -322,6 +344,7 @@ export async function createRecord(resource, payload, user) {
     }
   }
   await checkUnique(resource, data);
+  if (resource.table === 'accounts') await validateAccountParent(data);
   const cols = await tableColumns(resource.table);
   const now = nowIso();
   if (cols.has('created_at')) data.created_at = now;
@@ -378,6 +401,7 @@ export async function updateRecord(resource, id, payload, user) {
   const before = await rawRecord(resource, id);
   const { data } = validatePayload(resource, payload, { user, existing: before });
   await checkUnique(resource, { ...before, ...data }, Number(id));
+  if (resource.table === 'accounts') await validateAccountParent(data, Number(id));
   const cols = await tableColumns(resource.table);
   const now = nowIso();
   if (cols.has('updated_at')) data.updated_at = now;
@@ -557,13 +581,13 @@ export async function demandList(user) {
 export async function referenceOptions(name, user) {
   const ref = REFS[name];
   if (!ref) throw notFound('Unknown reference list');
-  let sql = `SELECT id, ${ref.column} AS label FROM ${ref.table} WHERE active = 1`;
+  let sql = `SELECT id, ${ref.labelSql || ref.column} AS label FROM ${ref.table} WHERE active = 1`;
   const args = [];
   if (ref.kind) {
     sql += ' AND kind = ?';
     args.push(ref.kind);
   }
-  sql += ` ORDER BY lower(${ref.column}) ASC`;
+  sql += ` ORDER BY lower(${ref.labelSql || ref.column}) ASC`;
   return getDb().prepare(sql).all(...args);
 }
 

@@ -95,22 +95,82 @@ export async function seed({ demo = false } = {}) {
     ).run('Habib Bank Limited', 'Merchant', 'Merchant account', now);
   }
 
-  if (!(await hasTableRows('accounts'))) {
-    const accounts = [
-      ['1000', 'Cash', 'Asset', 0, 0],
-      ['1100', 'Accounts Receivable', 'Asset', 0, 0],
-      ['2000', 'Accounts Payable', 'Liability', 0, 0],
-      ['3000', "Owner's Equity", 'Equity', 0, 0],
-      ['3200', 'Shareholder Capital', 'Shareholder', 0, 1],
-      ['4000', 'Sales', 'Income', 0, 0],
-      ['5000', 'Rent Expense', 'Expense', 1, 0],
-      ['5100', 'Utilities Expense', 'Expense', 1, 0],
-    ];
-    for (const [code, title, classification, isExpense, isShareholder] of accounts) {
-      await db.prepare(
+  const defaultAccounts = [
+    ['1000', 'Cash', 'Asset', 0, 0, null],
+    ['1100', 'Accounts Receivable', 'Asset', 0, 0, null],
+    ['1200', 'Inventory', 'Asset', 0, 0, null],
+    ['1210', 'Inventory - Warehouse', 'Asset', 0, 0, '1200'],
+    ['1300', 'Prepaid Expenses', 'Asset', 0, 0, null],
+    ['1500', 'Fixed Assets', 'Asset', 0, 0, null],
+    ['2000', 'Accounts Payable', 'Liability', 0, 0, null],
+    ['2100', 'Accrued Liabilities', 'Liability', 0, 0, null],
+    ['2200', 'Bank Overdraft', 'Liability', 0, 0, null],
+    ['2300', 'Long-term Loans', 'Liability', 0, 0, null],
+    ['2400', 'Mortgage Loans', 'Liability', 0, 0, null],
+    ['2500', 'Debentures', 'Liability', 0, 0, null],
+    ['3000', "Owner's Equity", 'Equity', 0, 0, null],
+    ['3100', 'Retained Earnings', 'Equity', 0, 0, null],
+    ['3200', 'Shareholder Capital', 'Shareholder', 0, 1, null],
+    ['4000', 'Sales', 'Income', 0, 0, null],
+    ['4100', 'Service Income', 'Income', 0, 0, null],
+    ['4200', 'Other Income', 'Income', 0, 0, null],
+    ['5000', 'Rent Expense', 'Expense', 1, 0, null],
+    ['5100', 'Utilities Expense', 'Expense', 1, 0, null],
+    ['5200', 'Salaries & Wages', 'Expense', 1, 0, null],
+    ['5210', 'Salaries - Administration', 'Expense', 1, 0, '5200'],
+    ['5300', 'Transport & Fuel', 'Expense', 1, 0, null],
+    ['5400', 'Marketing & Advertising', 'Expense', 1, 0, null],
+    ['5500', 'Office Supplies', 'Expense', 1, 0, null],
+    ['5600', 'Repairs & Maintenance', 'Expense', 1, 0, null],
+    ['5700', 'Professional Fees', 'Expense', 1, 0, null],
+    ['5800', 'Bank Charges', 'Expense', 1, 0, null],
+    ['5900', 'Miscellaneous Expense', 'Expense', 1, 0, null],
+  ];
+  const existingAccounts = await db.prepare('SELECT id, code, parent_id FROM accounts').all();
+  const accountByCode = new Map(
+    existingAccounts
+      .filter((a) => a.code)
+      .map((a) => [String(a.code).trim().toUpperCase(), a]),
+  );
+  for (const [code, title, classification, isExpense, isShareholder, parentCode] of defaultAccounts) {
+    if (accountByCode.has(code)) continue;
+    const inserted = await db
+      .prepare(
         `INSERT INTO accounts (code, title, classification, is_expense, is_shareholder, opening_balance, active, created_at)
-         VALUES (?, ?, ?, ?, ?, 0, 1, ?)`,
-      ).run(code, title, classification, isExpense, isShareholder, now);
+         VALUES (?, ?, ?, ?, ?, 0, 1, ?) RETURNING id`,
+      )
+      .get(code, title, classification, isExpense, isShareholder, now);
+    accountByCode.set(code, { id: Number(inserted.id), code, parent_id: null });
+  }
+  for (const [code, , , , , parentCode] of defaultAccounts) {
+    if (!parentCode) continue;
+    const row = accountByCode.get(code);
+    const parent = accountByCode.get(parentCode);
+    if (row?.id && parent?.id) {
+      const current = await db.prepare('SELECT parent_id FROM accounts WHERE id = ?').get(row.id);
+      if (current && current.parent_id === null) {
+        await db.prepare('UPDATE accounts SET parent_id = ? WHERE id = ?').run(parent.id, row.id);
+      }
+    }
+  }
+
+  if (!(await hasTableRows('expense_account_mappings'))) {
+    const mappings = [
+      ['Rent', '5000'],
+      ['Utilities', '5100'],
+      ['Salaries & Wages', '5200'],
+      ['Transport & Fuel', '5300'],
+      ['Office Supplies', '5500'],
+    ];
+    for (const [expenseType, code] of mappings) {
+      const account = accountByCode.get(code);
+      if (!account) continue;
+      await db
+        .prepare(
+          `INSERT INTO expense_account_mappings (expense_type, account_id, active, created_at)
+           VALUES (?, ?, 1, ?)`,
+        )
+        .run(expenseType, account.id, now);
     }
   }
 

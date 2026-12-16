@@ -28,9 +28,16 @@ const TABLES = [
   'suppliers',
   'employees',
   'items',
+  'sales_transactions',
+  'sale_lines',
+  'purchase_transactions',
+  'purchase_lines',
+  'slips',
+  'slip_revisions',
   'stock_movements',
   'price_history',
   'account_movements',
+  'expense_account_mappings',
   'stock_audits',
   'stock_audit_lines',
   'audit_events',
@@ -39,7 +46,27 @@ const TABLES = [
   'uploaded_files',
 ];
 
-const BYTETABLES = new Set(['uploaded_files']);
+const BYTETABLES = new Set(['uploaded_files', 'slips', 'slip_revisions']);
+const BYTE_COLUMNS = {
+  uploaded_files: ['data'],
+  slips: ['pdf_data'],
+  slip_revisions: ['pdf_data'],
+};
+
+function bufferToBase64(table, row) {
+  const out = { ...row };
+  for (const column of BYTE_COLUMNS[table] || []) {
+    if (out[column] != null && Buffer.isBuffer(out[column])) out[column] = out[column].toString('base64');
+  }
+  return out;
+}
+
+function base64ToBuffer(table, column, value) {
+  if (BYTETABLES.has(table) && (BYTE_COLUMNS[table] || []).includes(column) && typeof value === 'string') {
+    return Buffer.from(value, 'base64');
+  }
+  return value;
+}
 
 function assertBackup(user, action = 'create') {
   const perm = action === 'restore' ? 'backup.restore' : action === 'create' ? 'backup.create' : 'backup.read';
@@ -59,15 +86,22 @@ async function logBackup({ filename, size, status, message, userId }) {
     .run(filename, null, size, status, message, userId ?? null, nowIso());
 }
 
+const NO_ID_TABLES = new Set(['settings', 'uploaded_files']);
+// Self-referential columns are cleared during restore and re-applied after every
+// row exists, so a parent created after its child still restores cleanly.
+const DEFERRED_REFS = {
+  accounts: ['parent_id'],
+  locations: ['parent_id'],
+};
+
 async function dumpDatabase() {
   const tables = {};
   for (const table of TABLES) {
-    const rows = await getDb().prepare(`SELECT * FROM ${table}`).all();
+    // Deterministic id order keeps self-references (account parent/reversal rows) insertable on restore.
+    const orderBy = NO_ID_TABLES.has(table) ? '' : ' ORDER BY id';
+    const rows = await getDb().prepare(`SELECT * FROM ${table}${orderBy}`).all();
     if (BYTETABLES.has(table)) {
-      tables[table] = rows.map((row) => ({
-        ...row,
-        data: row.data == null ? null : row.data.toString('base64'),
-      }));
+      tables[table] = rows.map((row) => bufferToBase64(table, row));
     } else {
       tables[table] = rows;
     }
@@ -196,21 +230,28 @@ export async function restoreBackup(filename, actor) {
       // Truncate everything except backup_files, then reload rows in FK order.
       const targets = TABLES.filter((t) => t !== 'backup_files');
       await getDb().prepare(`TRUNCATE TABLE ${targets.join(', ')} RESTART IDENTITY CASCADE`).run();
+      const deferredUpdates = [];
       for (const table of targets) {
         const rows = tables[table];
         if (!Array.isArray(rows) || !rows.length) continue;
         for (const row of rows) {
-          const keys = Object.keys(row);
-          const values = keys.map((k) => {
-            if (BYTETABLES.has(table) && k === 'data' && typeof row[k] === 'string') {
-              return Buffer.from(row[k], 'base64');
+          const deferredColumns = DEFERRED_REFS[table] || [];
+          for (const column of deferredColumns) {
+            if (row[column] !== undefined && row[column] !== null) {
+              deferredUpdates.push({ table, column, id: row.id, value: row[column] });
             }
-            return row[k];
-          });
+          }
+          const keys = Object.keys(row).filter((k) => !deferredColumns.includes(k));
+          const values = keys.map((k) => base64ToBuffer(table, k, row[k]));
           await getDb()
             .prepare(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`)
             .run(...values);
         }
+      }
+      for (const pending of deferredUpdates) {
+        await getDb()
+          .prepare(`UPDATE ${pending.table} SET ${pending.column} = ? WHERE id = ?`)
+          .run(pending.value, pending.id);
       }
       // Restored rows carry explicit ids; advance each serial sequence past
       // the max id so subsequent inserts do not collide.

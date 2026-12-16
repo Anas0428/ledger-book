@@ -23,6 +23,8 @@ import {
   Warehouse,
   BarChart3,
   FileSpreadsheet,
+  FileText,
+  BookOpen,
   History,
   DatabaseBackup,
 } from 'lucide-react';
@@ -65,11 +67,20 @@ export const MODULE_GROUPS = [
     ],
   },
   {
-    title: 'Accounts',
-    description: 'Account masters and traceable balance movements.',
+    title: 'Sales & purchases',
+    description: 'Document workflows, slip PDFs and their stored revisions.',
     items: [
-      { label: 'Chart of Accounts', to: '/accounts', icon: Landmark, desc: 'Account hierarchy and classifications.', permission: 'accounts.read' },
-      { label: 'Expense Accounts', to: '/expense-accounts', icon: ReceiptText, desc: 'Expense-classified accounts.', permission: 'accounts.read' },
+      { label: 'Sales Slips', to: '/sales', icon: FileText, desc: 'Sales documents and saved PDF slips.', permission: 'sales.read' },
+      { label: 'Purchase Slips', to: '/purchases', icon: FileText, desc: 'Purchase documents and saved PDF slips.', permission: 'purchases.read' },
+    ],
+  },
+  {
+    title: 'Accounts',
+    description: 'General ledger, chart of accounts and expense mappings.',
+    items: [
+      { label: 'General Ledger', to: '/general-ledger', icon: BookOpen, desc: 'Account-wise posted entries, totals and exports.', permission: 'ledger.read' },
+      { label: 'Chart of Accounts', to: '/accounts', icon: Landmark, desc: 'Account hierarchy, codes, names and classifications.', permission: 'accounts.read' },
+      { label: 'Expense Accounts Management', to: '/expense-accounts', icon: ReceiptText, desc: 'Map expense types to expense accounts.', permission: 'accounts.read' },
       { label: 'Shareholders Accounts', to: '/shareholders-accounts', icon: UsersRound, desc: 'Shareholder-classified accounts.', permission: 'accounts.read' },
     ],
   },

@@ -28,6 +28,55 @@ import { toMinor, fromMinor } from '../core/money.js';
 
 const router = express.Router();
 
+/* ----------------------------------------------------------- chart of accounts tree */
+
+router.get('/accounts/tree', async (req, res, next) => {
+  try {
+    if (!hasPermission(req.user, 'accounts.read')) {
+      throw forbidden('You do not have permission to view the Chart of Accounts.');
+    }
+    const db = getDb();
+    const includeArchived =
+      req.query.include_archived === '1' || req.query.include_archived === 'true';
+    const rows = await db
+      .prepare(
+        `SELECT a.*,
+                COALESCE((SELECT COUNT(*) FROM account_movements m WHERE m.account_id = a.id), 0) AS ledger_entry_count,
+                COALESCE((SELECT COUNT(*) FROM expense_account_mappings em WHERE em.account_id = a.id AND em.active = 1), 0) AS mapping_count
+         FROM accounts a
+         ${includeArchived ? '' : 'WHERE a.active = 1'}
+         ORDER BY lower(trim(COALESCE(a.code, ''))), lower(a.title), a.id`,
+      )
+      .all();
+    const nodes = rows.map((row) => ({
+      ...row,
+      active: Boolean(row.active),
+      is_expense: Boolean(row.is_expense),
+      is_shareholder: Boolean(row.is_shareholder),
+      opening_balance: fromMinor(row.opening_balance, 'money'),
+      children: [],
+    }));
+    const byId = new Map(nodes.map((n) => [Number(n.id), n]));
+    const tree = [];
+    for (const node of nodes) {
+      if (node.parent_id && byId.has(Number(node.parent_id))) {
+        byId.get(Number(node.parent_id)).children.push(node);
+      } else {
+        tree.push(node);
+      }
+    }
+    const classifications = ['Asset', 'Income', 'Expense', 'Liability', 'Equity', 'Shareholder'];
+    const grouped = Object.fromEntries(classifications.map((c) => [c, []]));
+    for (const node of tree) {
+      const key = grouped[node.classification] ? node.classification : 'Equity';
+      grouped[key].push(node);
+    }
+    res.json({ tree, grouped, rows: nodes, total: nodes.length });
+  } catch (error) {
+    next(error);
+  }
+});
+
 /* ------------------------------------------------------------------ items */
 
 router.get('/items/demand', async (req, res, next) => {

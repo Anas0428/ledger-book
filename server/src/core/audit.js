@@ -14,6 +14,16 @@ const ACTION_LABELS = {
   stock_adjust: 'Stock adjusted',
   password: 'Password changed',
   balance_movement: 'Account movement',
+  cancel: 'Cancelled',
+  reversal: 'Ledger reversal',
+  slip_generated: 'Slip generated',
+  slip_regenerated: 'Slip regenerated',
+  slip_exported: 'Slip exported',
+  slip_shared: 'Slip shared',
+  slip_share_failed: 'Slip share failed',
+  slip_generation_failed: 'Slip generation failed',
+  slip_cancelled: 'Slip cancelled',
+  slip_revision: 'Slip revised',
 };
 
 export function actionLabel(action) {

@@ -20,12 +20,15 @@ export function getPool() {
   if (!pool) {
     const raw = connectionString();
     if (!raw) throw new Error('DATABASE_URL is not configured.');
-    // node-postgres does not support channel_binding; ssl is enforced below.
+    // node-postgres does not support channel_binding; ssl is enforced below
+    // for hosted databases while local scratch PostgreSQL servers work without it.
     const url = new URL(raw);
     url.search = '';
+    const host = url.hostname;
+    const local = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(host) || process.env.PGSSLMODE === 'disable';
     pool = new Pool({
       connectionString: url.toString(),
-      ssl: { rejectUnauthorized: false },
+      ssl: local ? false : { rejectUnauthorized: false },
       max: Number(process.env.PGPOOL_MAX || 5),
       idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: 10_000,

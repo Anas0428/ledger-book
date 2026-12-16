@@ -21,6 +21,15 @@ import CompanyPage from './pages/CompanyPage.jsx';
 import MiscSettingsPage from './pages/MiscSettingsPage.jsx';
 import ChangePasswordPage from './pages/ChangePasswordPage.jsx';
 import StockAuditsPage, { StockAuditDetailPage } from './pages/StockAuditPages.jsx';
+import {
+  SalesPage,
+  PurchasePage,
+  SaleDetailPage,
+  PurchaseDetailPage,
+} from './pages/TradePages.jsx';
+import GeneralLedgerPage from './pages/GeneralLedgerPage.jsx';
+import ChartOfAccountsPage from './pages/ChartOfAccountsPage.jsx';
+import ExpenseAccountsManagementPage from './pages/ExpenseAccountsManagementPage.jsx';
 import AuditTrailPage from './pages/AuditTrailPage.jsx';
 import BackupPage from './pages/BackupPage.jsx';
 import { AccessDeniedPage, NotFoundPage } from './pages/ErrorPages.jsx';
@@ -90,6 +99,12 @@ const children = [
   { path: 'stock-audits', element: <StockAuditsPage /> },
   { path: 'stock-audits/:id', element: <StockAuditDetailPage /> },
 
+  { path: 'sales', element: <SalesPage /> },
+  { path: 'sales/:id', element: <SaleDetailPage /> },
+  { path: 'purchases', element: <PurchasePage /> },
+  { path: 'purchases/:id', element: <PurchaseDetailPage /> },
+  { path: 'general-ledger', element: <GeneralLedgerPage /> },
+
   { path: 'reports', element: <ReportsPage /> },
   { path: 'reports/customers', element: <CustomersPage reportMode /> },
   { path: 'reports/customers/new', element: <GenericFormPage resourceKey="customers" basePath="/reports/customers" /> },
@@ -112,12 +127,13 @@ const children = [
   { path: 'reports/demand', element: <DemandPage /> },
   { path: 'search-rate', element: <SearchRatePage /> },
 
-  { path: 'accounts', element: <GenericListPage resourceKey="accounts" basePath="/accounts" /> },
+  { path: 'accounts', element: <ChartOfAccountsPage /> },
   { path: 'accounts/new', element: <AccountFormPage basePath="/accounts" /> },
   { path: 'accounts/:id', element: <AccountLedgerPage listPath="/accounts" basePath="/accounts" /> },
   { path: 'accounts/:id/edit', element: <AccountFormPage basePath="/accounts" /> },
 
-  { path: 'expense-accounts', element: <GenericListPage resourceKey="expenseAccounts" basePath="/expense-accounts" /> },
+  { path: 'expense-accounts', element: <ExpenseAccountsManagementPage /> },
+  { path: 'expense-accounts-management', element: <ExpenseAccountsManagementPage /> },
   { path: 'expense-accounts/new', element: <AccountFormPage basePath="/expense-accounts" /> },
   { path: 'expense-accounts/:id', element: <GenericFormPage resourceKey="expenseAccounts" basePath="/expense-accounts" /> },
 

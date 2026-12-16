@@ -3253,3 +3253,62 @@ h3 {
     border-color: #bbb;
   }
 }
+
+/* ---------------------------------------------- supplementary workflows */
+
+.data-table td input,
+.data-table td select {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.data-table th.sortable button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.data-table th.sortable.sorted {
+  color: var(--primary);
+}
+
+.sort-indicator {
+  font-size: 10px;
+}
+
+.row-archived {
+  opacity: 0.65;
+}
+
+.toolbar-actions input[type="date"],
+.toolbar-actions select {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+@media (max-width: 720px) {
+  .detail-columns {
+    grid-template-columns: 1fr !important;
+  }
+  .header-buttons {
+    flex-wrap: wrap;
+  }
+}
