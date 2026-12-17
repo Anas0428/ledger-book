@@ -3,13 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 // Tests run against a dedicated PostgreSQL database. Point DATABASE_URL at a
-// scratch database (e.g. ledger_book_test) before running `npm test`.
+// scratch database (e.g. gtex_test) before running `npm test`.
 if (!process.env.DATABASE_URL && !process.env.POSTGRES_URL) {
   throw new Error('DATABASE_URL is required to run tests (use a scratch database).');
 }
 process.env.NODE_ENV = 'test';
 
-export const testDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-book-test-'));
+export const testDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gtex-test-'));
 
 export async function startServer({ seedData = true } = {}) {
   const { seed } = await import('../src/db/seed.js');
@@ -42,7 +42,7 @@ export function createClient(baseUrl) {
 
   async function request(urlPath, { method = 'GET', body, headers = {} } = {}) {
     const requestHeaders = {
-      'X-Requested-With': 'ledger-book',
+      'X-Requested-With': 'gtex',
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(cookie ? { cookie } : {}),
       ...headers,

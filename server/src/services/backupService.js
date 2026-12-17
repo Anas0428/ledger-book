@@ -150,7 +150,7 @@ export async function createBackup(actor, { type = 'manual', internal = false } 
   try {
     const tables = await dumpDatabase();
     const manifest = {
-      application: 'Ledger Book',
+      application: 'GTEX',
       version: 2,
       createdAt: nowIso(),
       type,
@@ -216,11 +216,11 @@ export async function restoreBackup(filename, actor) {
 
   const zip = new AdmZip(stored.data);
   const entry = zip.getEntry('ledger.json');
-  if (!entry) throw unprocessable('The backup does not contain a Ledger Book database.');
+  if (!entry) throw unprocessable('The backup does not contain a GTEX database.');
   const payload = JSON.parse(entry.getData().toString('utf8'));
   const tables = payload?.tables;
   if (!tables || typeof tables !== 'object' || !Array.isArray(tables.users)) {
-    throw unprocessable('The backup file is not a valid Ledger Book backup.');
+    throw unprocessable('The backup file is not a valid GTEX backup.');
   }
 
   running = true;

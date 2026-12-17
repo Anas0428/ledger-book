@@ -293,7 +293,7 @@ export default function DashboardPage() {
           <div className="panel-head">
             <div>
               <h2>Company</h2>
-              <p>{company?.name || data.company?.name || 'Ledger Book'}</p>
+              <p>{company?.name || data.company?.name || 'GTEX'}</p>
             </div>
             <Link to="/company" className="btn btn-ghost btn-sm">
               Edit profile <ArrowRight size={14} />

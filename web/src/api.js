@@ -13,7 +13,7 @@ async function request(path, { method = 'GET', body, headers = {}, raw = false, 
     method,
     credentials: 'same-origin',
     headers: {
-      'X-Requested-With': 'ledger-book',
+      'X-Requested-With': 'gtex',
       ...headers,
     },
   };

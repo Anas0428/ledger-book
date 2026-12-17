@@ -38,7 +38,7 @@ export default function LoginPage() {
           <div className="brand-mark large">
             <BookOpen size={28} />
           </div>
-          <span>Ledger Book</span>
+          <span>GTEX</span>
         </div>
         <div className="login-hero">
           <h1>Run the business from one reliable local ledger.</h1>
@@ -58,7 +58,7 @@ export default function LoginPage() {
             </li>
           </ul>
         </div>
-        <div className="login-foot">Ledger Book v1.0 · Local-first business management system</div>
+        <div className="login-foot">GTEX v1.0 · Local-first business management system</div>
       </div>
 
       <div className="login-form-panel">
@@ -69,7 +69,7 @@ export default function LoginPage() {
             </div>
             <div>
               <h2>Sign in</h2>
-              <p>Use your local Ledger Book account.</p>
+              <p>Use your local GTEX account.</p>
             </div>
           </div>
 

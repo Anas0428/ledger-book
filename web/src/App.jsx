@@ -48,7 +48,7 @@ function ProtectedRoute() {
   if (checking) {
     return (
       <div className="app-boot">
-        <Spinner label="Starting Ledger Book…" />
+        <Spinner label="Starting GTEX…" />
       </div>
     );
   }

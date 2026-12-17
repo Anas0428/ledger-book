@@ -9,9 +9,11 @@ export const PROJECT_ROOT = path.resolve(SERVER_ROOT, '..');
 export const PORT = Number(process.env.PORT || 4000);
 export const HOST = process.env.HOST || '127.0.0.1';
 export const DATA_DIR = path.resolve(
-  process.env.LEDGER_BOOK_DATA || path.join(SERVER_ROOT, 'data'),
+  process.env.GTEX_DATA || process.env.LEDGER_BOOK_DATA || path.join(SERVER_ROOT, 'data'),
 );
-export const DB_PATH = path.resolve(process.env.LEDGER_BOOK_DB || path.join(DATA_DIR, 'ledger.db'));
+export const DB_PATH = path.resolve(
+  process.env.GTEX_DB || process.env.LEDGER_BOOK_DB || path.join(DATA_DIR, 'ledger.db'),
+);
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 export const DEFAULT_BACKUP_DIR = path.join(DATA_DIR, 'backups');
 export const WEB_DIST = path.resolve(PROJECT_ROOT, 'web', 'dist');

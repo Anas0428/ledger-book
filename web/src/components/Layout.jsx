@@ -123,7 +123,7 @@ function pageTitle(pathname) {
   if (/^\/users\/\d+/.test(pathname)) return 'User details';
   if (/^\/stock-audits\/\d+/.test(pathname)) return 'Stock audit';
   if (pathname.startsWith('/reports')) return 'Reports';
-  return 'Ledger Book';
+  return 'GTEX';
 }
 
 function NavItem({ item, onNavigate }) {
@@ -191,7 +191,7 @@ export default function Layout() {
             )}
           </div>
           <div className="brand-copy">
-            <strong>{company?.name || 'Ledger Book'}</strong>
+            <strong>{company?.name || 'GTEX'}</strong>
             <span>Local business manager</span>
           </div>
           <button type="button" className="icon-btn sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation">
@@ -220,7 +220,7 @@ export default function Layout() {
             <CircleHelp size={16} />
             <span>All data stays on this computer.</span>
           </div>
-          <span className="version">Ledger Book v1.0</span>
+          <span className="version">GTEX v1.0</span>
         </div>
       </aside>
 
@@ -324,7 +324,7 @@ export default function Layout() {
         </main>
 
         <footer className="app-footer">
-          <span>Ledger Book · local-first business management</span>
+          <span>GTEX · local-first business management</span>
           <span>Signed in as {user?.username}</span>
         </footer>
       </div>

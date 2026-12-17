@@ -9,7 +9,7 @@ const app = createApp();
 async function main() {
   await seed();
   const server = app.listen(PORT, HOST, () => {
-    console.log(`Ledger Book API listening on http://${HOST}:${PORT}`);
+    console.log(`GTEX API listening on http://${HOST}:${PORT}`);
     console.log('Database ready.');
   });
 
@@ -28,7 +28,7 @@ async function main() {
   }
 
   const shutdown = (signal) => {
-    console.log(`\n${signal} received. Closing Ledger Book.`);
+    console.log(`\n${signal} received. Closing GTEX.`);
     if (backupTimer) clearInterval(backupTimer);
     server.close(async () => {
       await closeDb();
@@ -42,7 +42,7 @@ async function main() {
 }
 
 main().catch(async (error) => {
-  console.error('Failed to start Ledger Book:', error);
+  console.error('Failed to start GTEX:', error);
   await closeDb();
   process.exit(1);
 });

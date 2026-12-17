@@ -1,4 +1,4 @@
--- Ledger Book — local-first business management system
+-- GTEX - local-first business management system
 -- Logical data model per SRS sections 3 and 5. Money is stored as integer
 -- minor units (paisa), quantities as integer thousandths, percentages as
 -- basis points (1/100 of a percent). Binary floating point is never used for

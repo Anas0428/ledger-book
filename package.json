@@ -1,8 +1,8 @@
 {
-  "name": "ledger-book",
+  "name": "gtex",
   "version": "1.0.0",
   "private": true,
-  "description": "Ledger Book — local-first business management system",
+  "description": "GTEX — local-first business management system",
   "type": "module",
   "workspaces": [
     "server",

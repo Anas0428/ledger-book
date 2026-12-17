@@ -66,7 +66,7 @@ export function buildPdf(resource, rows, user, options = {}) {
       const colWidth = pageWidth / Math.max(1, cols.length);
       const startX = 30;
 
-      doc.fontSize(16).fillColor('#111827').text(company?.name || 'Ledger Book', { align: 'left' });
+      doc.fontSize(16).fillColor('#111827').text(company?.name || 'GTEX', { align: 'left' });
       doc.fontSize(11).fillColor('#374151').text(resource.title, { continued: false });
       if (options.subtitle) doc.fontSize(8).fillColor('#6b7280').text(options.subtitle);
       doc.moveDown(0.6);

@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
 import { startServer, stopServer, createClient, todayInput } from './helpers.js';
 
 let server;
@@ -29,6 +30,29 @@ function pdfMeta(buffer) {
     }),
   );
   return { pages, boxes };
+}
+
+function pdfText(buffer) {
+  const raw = Buffer.from(buffer).toString('latin1');
+  let out = '';
+  for (const match of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    let data = Buffer.from(match[1], 'latin1');
+    try {
+      data = zlib.inflateSync(data);
+    } catch {
+      /* stream may be uncompressed */
+    }
+    const content = data.toString('latin1');
+    for (const block of content.matchAll(/BT([\s\S]*?)ET/g)) {
+      let line = '';
+      for (const token of block[1].matchAll(/<([0-9A-Fa-f]+)>|\(((?:\\.|[^\\()])*)\)/g)) {
+        if (token[1]) line += Buffer.from(token[1], 'hex').toString('latin1');
+        else line += token[2].replace(/\\([()\\])/g, '$1');
+      }
+      if (line) out += `${line}\n`;
+    }
+  }
+  return out;
 }
 
 async function createUser(username, role, password = 'User@12345') {
@@ -159,7 +183,7 @@ test('sales workflow generates, previews, exports, shares and versions a persist
   assert.match(doc.slip.filename, /^sales-slip-SS-\d{6}\.pdf$/);
   assert.equal(doc.slip.status, 'active');
   assert.equal(doc.slip.version, 1);
-  assert.equal(doc.slip.template_version, 2);
+  assert.equal(doc.slip.template_version, 3);
   assert.ok(doc.slip.size_bytes > 1000);
   assert.equal(doc.slip.generated_by_name, 'Administrator');
 
@@ -894,7 +918,7 @@ test('backup and restore preserve slip PDFs, revisions and regeneration data', a
   assert.ok(revisions[0].reason);
   const slipRow = await getDb().prepare('SELECT pdf_data, template_version, generated_by FROM slips WHERE id = ?').get(slipId);
   assert.ok(slipRow.pdf_data.length > 0);
-  assert.equal(slipRow.template_version, 2);
+  assert.equal(slipRow.template_version, 3);
   assert.ok(slipRow.generated_by);
 
   const backupTree = await admin.request('/api/accounts/tree?include_archived=1');
@@ -988,10 +1012,29 @@ test('bills show previous, current and final balances with content-sized PDFs an
   assert.equal(slipMeta.boxes.length, 1);
   assert.ok(slipMeta.boxes[0].height < 841.89, `expected custom slip height, got ${slipMeta.boxes[0].height}`);
   assert.ok(slipMeta.boxes[0].height > 300);
+  const slipText = pdfText(slipPdf.buffer);
+  assert.ok(slipText.includes('GTEX'), 'slip PDF should use the GTEX brand');
+  assert.ok(slipText.includes('PKR 200.00'), 'slip PDF should show the previous balance in full');
+  assert.ok(slipText.includes('PKR 350.00'), 'slip PDF should show the correct final balance in full');
+  assert.ok(!slipText.includes('PKR 2.00'), 'slip PDF balance must not be divided by 100');
+  assert.ok(!slipText.includes('PKR 3.50'), 'slip PDF final balance must not be divided by 100');
+
+  // Older stored slips are refreshed automatically with the corrected template.
+  const { getDb } = await import('../src/db/database.js');
+  await getDb()
+    .prepare("UPDATE slips SET template_version = 2 WHERE doc_type = 'sale' AND transaction_id = ?")
+    .run(s2.transaction.id);
+  const refreshedPdf = await admin.request(`/api/sales/${s2.transaction.id}/slip/download`);
+  assert.equal(refreshedPdf.status, 200);
+  assert.ok(pdfText(refreshedPdf.buffer).includes('PKR 350.00'));
+  const upgradedSlip = await admin.request(`/api/sales/${s2.transaction.id}/slip`);
+  assert.equal(upgradedSlip.status, 200);
+  assert.equal(upgradedSlip.data.template_version, 3);
 
   const preview = await admin.request(`/api/sales/${s1.transaction.id}/slip/preview`);
   assert.equal(preview.status, 200);
   assert.equal(pdfMeta(preview.buffer).pages, 1);
+  assert.ok(pdfText(preview.buffer).includes('PKR 200.00'));
 
   const supplier = await admin.request('/api/suppliers', {
     method: 'POST',
@@ -1083,7 +1126,7 @@ test('admin can edit finalized sales and purchases with stock and ledger reversa
   assert.equal(updatedSale.data.lines[0].qty, 3);
   assert.equal(updatedSale.data.lines[0].description, 'Edited sale');
   assert.equal(updatedSale.data.slip.version, 2);
-  assert.equal(updatedSale.data.slip.template_version, 2);
+  assert.equal(updatedSale.data.slip.template_version, 3);
   assert.equal(updatedSale.data.balances.current_bill, 305);
   assert.equal(updatedSale.data.balances.final_balance, 305);
   assert.equal((await admin.request(`/api/items/${itemId}`)).data.stock_qty, 7);

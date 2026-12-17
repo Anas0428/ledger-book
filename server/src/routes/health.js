@@ -8,7 +8,7 @@ router.get('/', async (req, res, next) => {
     await getDb().prepare('SELECT 1 AS ok').get();
     res.json({
       ok: true,
-      application: 'Ledger Book',
+      application: 'GTEX',
       version: 1,
       database: 'ok',
       time: new Date().toISOString(),

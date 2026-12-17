@@ -35,9 +35,17 @@ export async function seed({ demo = false } = {}) {
 
   await db.prepare(
     `INSERT INTO company_profile (id, name, country, currency, locale, date_format, qty_precision, money_precision, updated_at)
-     VALUES (1, 'Ledger Book', 'Pakistan', 'PKR', 'en-PK', 'dd/MM/yyyy', 3, 2, ?)
+     VALUES (1, 'GTEX', 'Pakistan', 'PKR', 'en-PK', 'dd/MM/yyyy', 3, 2, ?)
      ON CONFLICT(id) DO NOTHING`,
   ).run(now);
+  // Rename the legacy default company profile once the application is rebranded.
+  await db
+    .prepare(
+      `UPDATE company_profile
+       SET name = 'GTEX', updated_at = ?
+       WHERE id = 1 AND lower(trim(name)) = 'ledger book'`,
+    )
+    .run(now);
 
   await insertDefault('customer_groups', [
     { title: 'General', active: 1 },

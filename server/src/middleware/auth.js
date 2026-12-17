@@ -54,7 +54,7 @@ export function requireRole(...roles) {
  */
 export function csrfGuard(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-  if (req.get('x-requested-with') !== 'ledger-book') {
+  if (req.get('x-requested-with') !== 'gtex') {
     return next(forbidden('Missing request verification header.'));
   }
   next();

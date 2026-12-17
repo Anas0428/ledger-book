@@ -430,7 +430,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
         credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
-          'X-Requested-With': 'ledger-book',
+          'X-Requested-With': 'gtex',
         },
         body: JSON.stringify(payload()),
       });
@@ -760,7 +760,7 @@ function TradeDetailPage({ docType }) {
     try {
       const res = await fetch(`/api/${meta.plural}/${id}/slip/download?method=share`, {
         credentials: 'same-origin',
-        headers: { 'X-Requested-With': 'ledger-book' },
+        headers: { 'X-Requested-With': 'gtex' },
       });
       if (!res.ok) throw new Error(`Slip could not be prepared for sharing (${res.status}).`);
       const blob = await res.blob();

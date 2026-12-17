@@ -71,7 +71,7 @@ test('metadata exposes resources, settings and reference options', async () => {
   for (const key of ['customers', 'items', 'accounts', 'expenseAccounts', 'shareholderAccounts']) {
     assert.ok(keys.includes(key), `missing ${key} metadata`);
   }
-  assert.equal(res.data.company.name, 'Ledger Book');
+  assert.equal(res.data.company.name, 'GTEX');
   assert.ok(res.data.settings.page_size >= 5);
   assert.ok(res.data.roles.includes('operator'));
 
@@ -317,15 +317,15 @@ test('settings validate and persist documented values', async () => {
 test('company profile is read-only for unsupported roles and writable by admin', async () => {
   const res = await admin.request('/api/company');
   assert.equal(res.status, 200);
-  assert.equal(res.data.company.name, 'Ledger Book');
+  assert.equal(res.data.company.name, 'GTEX');
   assert.equal(res.data.can_edit, true);
 
   const saved = await admin.request('/api/company', {
     method: 'PUT',
-    body: { name: 'Ledger Book Test Co', phone: '03001234567' },
+    body: { name: 'GTEX Test Co', phone: '03001234567' },
   });
   assert.equal(saved.status, 200, JSON.stringify(saved.data));
-  assert.equal(saved.data.company.name, 'Ledger Book Test Co');
+  assert.equal(saved.data.company.name, 'GTEX Test Co');
 });
 
 test('operator role is denied privileged modules', async () => {

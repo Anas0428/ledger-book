@@ -535,7 +535,7 @@ function buildLedgerPdf(rows, result, currency) {
         let titleY = MARGIN;
         if (!continued) {
           doc.font('Helvetica-Bold').fontSize(15).fillColor('#111827');
-          doc.text(company?.name || 'Ledger Book', startX, titleY, { width: pageWidth });
+          doc.text(company?.name || 'GTEX', startX, titleY, { width: pageWidth });
           titleY = doc.y + 2;
           doc.font('Helvetica-Bold').fontSize(11).fillColor('#374151');
           doc.text('General Ledger', startX, titleY, { width: pageWidth });
@@ -657,8 +657,8 @@ function buildLedgerPdf(rows, result, currency) {
         bufferPages: true,
         info: {
           Title: 'General Ledger',
-          Author: company?.name || 'Ledger Book',
-          Creator: 'Ledger Book',
+          Author: company?.name || 'GTEX',
+          Creator: 'GTEX',
         },
       });
       const chunks = [];
@@ -909,7 +909,7 @@ function buildCustomerLedgerPdf(sections, { currency, company, filters }) {
         let titleY = MARGIN;
         if (!continued) {
           doc.font('Helvetica-Bold').fontSize(16).fillColor('#111827');
-          doc.text(company?.name || 'Ledger Book', startX, titleY, { width: pageWidth });
+          doc.text(company?.name || 'GTEX', startX, titleY, { width: pageWidth });
           titleY = doc.y + 2;
           doc.font('Helvetica-Bold').fontSize(12).fillColor('#374151');
           doc.text('Customer Ledger', startX, titleY, { width: pageWidth });
@@ -1046,8 +1046,8 @@ function buildCustomerLedgerPdf(sections, { currency, company, filters }) {
         bufferPages: true,
         info: {
           Title: 'Customer Ledger',
-          Author: company?.name || 'Ledger Book',
-          Creator: 'Ledger Book',
+          Author: company?.name || 'GTEX',
+          Creator: 'GTEX',
         },
       });
       const chunks = [];

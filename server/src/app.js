@@ -89,7 +89,7 @@ export function createApp() {
   } else {
     app.get('/', (req, res) => {
       res.json({
-        application: 'Ledger Book API',
+        application: 'GTEX API',
         note: 'The web interface is not built. Run npm run dev for development or npm run build for production.',
       });
     });

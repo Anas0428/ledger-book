@@ -22,6 +22,6 @@ export function errorHandler(err, req, res, _next) {
   if (err?.type === 'entity.parse.failed') {
     return res.status(400).json({ error: 'Malformed request body.' });
   }
-  console.error('[ledger-book]', err);
+  console.error('[gtex]', err);
   return res.status(500).json({ error: 'An unexpected error occurred. Please try again.' });
 }

@@ -1,6 +1,6 @@
-# Ledger Book
+# GTEX
 
-Ledger Book is a local-first business management system for a single workstation. It keeps the database, uploaded images and backups on the local machine, runs without an internet connection, and records every stock, price, account and master-data change in an append-only audit trail.
+GTEX is a local-first business management system for a single workstation. It keeps the database, uploaded images and backups on the local machine, runs without an internet connection, and records every stock, price, account and master-data change in an append-only audit trail.
 
 The application implements the modules described in `../SRS.pdf`: company profile, users, banks, suppliers, customers, employees, categories, items, stock audits, measures, brands, search rate, chart of accounts, expense accounts, shareholders accounts, shortcut links, misc. settings, audit trail and backup/restore.
 
@@ -73,8 +73,8 @@ Override the location with environment variables:
 | --- | --- | --- |
 | `PORT` | `4000` | API / production web port |
 | `HOST` | `127.0.0.1` | Interface to bind (keep loopback for a single workstation) |
-| `LEDGER_BOOK_DATA` | `server/data` | Folder for database, uploads and backups |
-| `LEDGER_BOOK_DB` | `<data>/ledger.db` | Explicit database file path |
+| `GTEX_DATA` | `server/data` | Folder for database, uploads and backups |
+| `GTEX_DB` | `<data>/ledger.db` | Explicit database file path |
 | `NODE_ENV` | – | Set to `test` to relax production-only headers during tests |
 
 Use one data folder per workstation and include it in any machine-level backup plan. The in-app backup is the reliable way to move a complete installation.
@@ -168,7 +168,7 @@ The server seeds missing baseline data automatically on startup.
 ## Project layout
 
 ```
-ledger-book/
+gtex/
 ├─ server/
 │  ├─ src/
 │  │  ├─ core/          money, validation, password, settings, permissions, audit, errors
@@ -216,7 +216,7 @@ Tests use an isolated temporary database and never touch `server/data`.
 
 - Passwords are stored as salted scrypt verifiers, never reversibly.
 - Sessions are opaque random tokens stored hashed in SQLite, sent in an `httpOnly`, `SameSite=Lax` cookie, with an absolute 7-day lifetime and a configurable idle timeout.
-- State-changing requests require the `X-Requested-With: ledger-book` header in addition to the same-site cookie.
+- State-changing requests require the `X-Requested-With: gtex` header in addition to the same-site cookie.
 - Login attempts are rate-limited per address/username.
 - The app binds to loopback by default. Do not expose it to an untrusted network without adding TLS and a reverse proxy.
 - Uploads are restricted by type and size (5 MB), and exports sanitise spreadsheet formula prefixes.
