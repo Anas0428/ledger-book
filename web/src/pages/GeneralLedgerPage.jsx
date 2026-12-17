@@ -5,9 +5,12 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Download,
+  Edit3,
   FileSpreadsheet,
   FileText,
   Filter,
+  Loader2,
+  Plus,
   RefreshCw,
   RotateCcw,
 } from 'lucide-react';
@@ -28,6 +31,7 @@ const SORTABLE = [
   { key: 'account_name', label: 'Account name' },
   { key: 'narration', label: 'Narration' },
   { key: 'reference', label: 'Reference' },
+  { key: 'voucher_no', label: 'Voucher serial' },
   { key: 'debit', label: 'Debit', num: true },
   { key: 'credit', label: 'Credit', num: true },
 ];
@@ -41,6 +45,176 @@ function SortHeader({ column, sort, dir, onSort }) {
         {active ? <span className="sort-indicator">{dir === 'asc' ? ' ^' : ' v'}</span> : null}
       </button>
     </th>
+  );
+}
+
+function VoucherModal({ accounts, initial, onClose, onSaved }) {
+  const { notify } = useToast();
+  const editMode = Boolean(initial?.id);
+  const [form, setForm] = useState({
+    account_id: initial?.account_id ? String(initial.account_id) : '',
+    voucher_no: initial?.voucher_no || '',
+    transaction_date: initial?.transaction_date
+      ? String(initial.transaction_date).slice(0, 10)
+      : todayInput(),
+    direction: initial?.direction || (initial?.debit ? 'debit' : 'credit'),
+    amount: initial ? String(initial.debit || initial.credit || '') : '',
+    reference: initial?.reference || '',
+    note: initial?.narration || '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  function update(name, value) {
+    setForm((current) => ({ ...current, [name]: value }));
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    setFieldErrors({});
+    try {
+      const payload = {
+        account_id: form.account_id ? Number(form.account_id) : null,
+        voucher_no: form.voucher_no.trim() || null,
+        transaction_date: form.transaction_date,
+        direction: form.direction,
+        amount: Number(String(form.amount).replace(/,/g, '')),
+        reference: form.reference.trim() || null,
+        note: form.note.trim() || null,
+      };
+      await api(editMode ? `/vouchers/${initial.id}` : '/vouchers', {
+        method: editMode ? 'PUT' : 'POST',
+        body: payload,
+      });
+      notify(editMode ? 'General voucher updated.' : 'General voucher created.');
+      onSaved();
+    } catch (err) {
+      setError(err);
+      setFieldErrors(err.fields || {});
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={editMode ? `Edit voucher ${initial.voucher_no}` : 'New general voucher'}
+      subtitle="Each general voucher has a unique serial number that can be searched, edited and traced in the General Ledger."
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" form="voucher-form" className="btn btn-primary" disabled={saving}>
+            {saving ? <Loader2 size={15} className="spin" /> : editMode ? <Edit3 size={15} /> : <Plus size={15} />}
+            {saving ? 'Saving...' : editMode ? 'Save voucher' : 'Create voucher'}
+          </button>
+        </>
+      }
+    >
+      {error ? (
+        <div className="alert alert-error">
+          <AlertCircle size={17} /> {error.message}
+        </div>
+      ) : null}
+      <form id="voucher-form" onSubmit={submit}>
+        <div className="form-grid two">
+          <label className={`field ${fieldErrors.voucher_no ? 'has-error' : ''}`}>
+            <span className="field-label">Voucher serial number</span>
+            <input
+              value={form.voucher_no}
+              onChange={(e) => update('voucher_no', e.target.value)}
+              placeholder={editMode ? 'Enter voucher serial number' : 'Leave blank to generate automatically'}
+            />
+            {fieldErrors.voucher_no ? <span className="field-error">{fieldErrors.voucher_no}</span> : null}
+          </label>
+          <label className={`field ${fieldErrors.transaction_date ? 'has-error' : ''}`}>
+            <span className="field-label">
+              Date <em>*</em>
+            </span>
+            <input
+              type="date"
+              value={form.transaction_date}
+              onChange={(e) => update('transaction_date', e.target.value)}
+              required
+            />
+            {fieldErrors.transaction_date ? (
+              <span className="field-error">{fieldErrors.transaction_date}</span>
+            ) : null}
+          </label>
+          <label className={`field ${fieldErrors.account_id ? 'has-error' : ''}`}>
+            <span className="field-label">
+              Account <em>*</em>
+            </span>
+            <select
+              value={form.account_id}
+              onChange={(e) => update('account_id', e.target.value)}
+              required
+            >
+              <option value="">Select account...</option>
+              {accounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.code ? `${account.code} - ` : ''}
+                  {account.title}
+                  {!account.active ? ' (archived)' : ''}
+                </option>
+              ))}
+            </select>
+            {fieldErrors.account_id ? <span className="field-error">{fieldErrors.account_id}</span> : null}
+          </label>
+          <label className={`field ${fieldErrors.direction ? 'has-error' : ''}`}>
+            <span className="field-label">
+              Direction <em>*</em>
+            </span>
+            <select
+              value={form.direction}
+              onChange={(e) => update('direction', e.target.value)}
+              required
+            >
+              <option value="debit">Debit</option>
+              <option value="credit">Credit</option>
+            </select>
+            {fieldErrors.direction ? <span className="field-error">{fieldErrors.direction}</span> : null}
+          </label>
+          <label className={`field ${fieldErrors.amount ? 'has-error' : ''}`}>
+            <span className="field-label">
+              Amount <em>*</em>
+            </span>
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={form.amount}
+              onChange={(e) => update('amount', e.target.value)}
+              required
+            />
+            {fieldErrors.amount ? <span className="field-error">{fieldErrors.amount}</span> : null}
+          </label>
+          <label className="field">
+            <span className="field-label">Reference</span>
+            <input
+              value={form.reference}
+              onChange={(e) => update('reference', e.target.value)}
+              placeholder="Optional reference"
+            />
+          </label>
+          <label className="field field-full">
+            <span className="field-label">Narration</span>
+            <textarea
+              rows={3}
+              value={form.note}
+              onChange={(e) => update('note', e.target.value)}
+              placeholder="Describe this general voucher"
+            />
+          </label>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -71,8 +245,10 @@ export default function GeneralLedgerPage() {
   const [reverseDate, setReverseDate] = useState(todayInput());
   const [reverseError, setReverseError] = useState(null);
   const [reverseBusy, setReverseBusy] = useState(false);
+  const [voucherModal, setVoucherModal] = useState(null);
 
-  const canReverse = has('accounts.write');
+  const canWrite = has('accounts.write');
+  const canReverse = canWrite;
   const canExport = has('ledger.export');
 
   useEffect(() => {
@@ -185,6 +361,11 @@ export default function GeneralLedgerPage() {
         subtitle="Account-wise posted entries with date filters, opening/period/closing balances, source transaction links, sorting and export."
         actions={
           <div className="header-buttons">
+            {canWrite ? (
+              <button type="button" className="btn btn-primary" onClick={() => setVoucherModal({})}>
+                <Plus size={15} /> New voucher
+              </button>
+            ) : null}
             {canExport ? (
               <>
                 <button type="button" className="btn btn-secondary" onClick={() => exportLedger('csv')}>
@@ -307,14 +488,14 @@ export default function GeneralLedgerPage() {
             </select>
           </label>
           <label className="field field-full">
-            <span className="field-label">Search narration, reference or account</span>
+            <span className="field-label">Search narration, reference, voucher serial or account</span>
             <input
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search..."
+              placeholder="Search by voucher serial, narration, reference or account..."
             />
           </label>
         </div>
@@ -389,6 +570,7 @@ export default function GeneralLedgerPage() {
                       ) : null}
                     </td>
                     <td>{entry.reference || '-'}</td>
+                    <td className="mono">{entry.voucher_no || '-'}</td>
                     <td className="num">
                       {entry.debit ? (
                         <span className="strong">
@@ -426,20 +608,31 @@ export default function GeneralLedgerPage() {
                       <div className="muted small">{entry.user_name || 'system'}</div>
                     </td>
                     <td className="num">
-                      {canReverse && entry.status === 'posted' && !entry.reversal_of_id && !['sale', 'purchase'].includes(entry.source_type) ? (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => {
-                            setReversing(entry);
-                            setReverseReason('');
-                            setReverseDate(todayInput());
-                            setReverseError(null);
-                          }}
-                        >
-                          <RotateCcw size={14} /> Reverse
-                        </button>
-                      ) : null}
+                      <div className="row-actions">
+                        {canWrite && entry.voucher_no ? (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setVoucherModal({ entry })}
+                          >
+                            <Edit3 size={14} /> Edit
+                          </button>
+                        ) : null}
+                        {canReverse && entry.status === 'posted' && !entry.reversal_of_id && !['sale', 'purchase'].includes(entry.source_type) ? (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              setReversing(entry);
+                              setReverseReason('');
+                              setReverseDate(todayInput());
+                              setReverseError(null);
+                            }}
+                          >
+                            <RotateCcw size={14} /> Reverse
+                          </button>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -499,6 +692,18 @@ export default function GeneralLedgerPage() {
             </table>
           </div>
         </section>
+      ) : null}
+
+      {voucherModal ? (
+        <VoucherModal
+          accounts={accounts}
+          initial={voucherModal.entry || null}
+          onClose={() => setVoucherModal(null)}
+          onSaved={() => {
+            setVoucherModal(null);
+            setReloadKey((k) => k + 1);
+          }}
+        />
       ) : null}
 
       {reversing ? (

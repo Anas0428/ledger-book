@@ -4,13 +4,15 @@ import {
   AlertCircle,
   Archive,
   BookOpen,
+  Download,
   Edit3,
   Landmark,
   Plus,
   RefreshCw,
   RotateCcw,
+  Users,
 } from 'lucide-react';
-import { api, queryString } from '../api.js';
+import { api, download, queryString } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import PageHeader from '../components/PageHeader.jsx';
@@ -49,8 +51,17 @@ export default function ChartOfAccountsPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [archiving, setArchiving] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [customerData, setCustomerData] = useState({ rows: [], cities: [], categories: [] });
+  const [customerCity, setCustomerCity] = useState('');
+  const [customerCategory, setCustomerCategory] = useState('');
+  const [selectedCustomers, setSelectedCustomers] = useState([]);
+  const [customersLoading, setCustomersLoading] = useState(false);
+  const [customerError, setCustomerError] = useState(null);
+  const [exportingCustomers, setExportingCustomers] = useState(false);
 
   const canWrite = has('accounts.write');
+  const canLedger = has('ledger.read');
+  const canExportLedger = has('ledger.export');
 
   useEffect(() => {
     let active = true;
@@ -64,6 +75,78 @@ export default function ChartOfAccountsPage() {
       active = false;
     };
   }, [includeArchived, reloadKey]);
+
+  useEffect(() => {
+    if (!canLedger) return undefined;
+    let active = true;
+    setCustomersLoading(true);
+    setCustomerError(null);
+    api(
+      `/ledger/customers${queryString({
+        city_id: customerCity || undefined,
+        category_id: customerCategory || undefined,
+      })}`,
+    )
+      .then((result) => {
+        if (!active) return;
+        setCustomerData(result);
+        setSelectedCustomers((current) =>
+          current.filter((id) => (result.rows || []).some((row) => Number(row.id) === Number(id))),
+        );
+      })
+      .catch((err) => active && setCustomerError(err))
+      .finally(() => active && setCustomersLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [canLedger, customerCity, customerCategory, reloadKey]);
+
+  function changeCustomerCity(value) {
+    setCustomerCity(value);
+    setCustomerCategory('');
+    setSelectedCustomers([]);
+  }
+
+  function changeCustomerCategory(value) {
+    setCustomerCategory(value);
+    setSelectedCustomers([]);
+  }
+
+  function toggleCustomer(id, checked) {
+    setSelectedCustomers((current) =>
+      checked ? [...new Set([...current, Number(id)])] : current.filter((item) => Number(item) !== Number(id)),
+    );
+  }
+
+  function toggleAllCustomers(checked) {
+    setSelectedCustomers(checked ? customerData.rows.map((row) => Number(row.id)) : []);
+  }
+
+  async function exportCustomerLedgers(format = 'pdf') {
+    if (exportingCustomers) return;
+    setExportingCustomers(true);
+    try {
+      const params = {
+        city_id: customerCity || undefined,
+        category_id: customerCategory || undefined,
+        customer_ids: selectedCustomers.length ? selectedCustomers.join(',') : undefined,
+        format,
+      };
+      await download(
+        `/ledger/customers/export${queryString(params)}`,
+        format === 'pdf' ? 'customer-ledgers.pdf' : 'customer-ledgers.csv',
+      );
+      notify(
+        selectedCustomers.length
+          ? `Ledger PDF for ${selectedCustomers.length} selected customer(s) downloaded.`
+          : 'Customer ledger PDF downloaded for the current filters.',
+      );
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setExportingCustomers(false);
+    }
+  }
 
   async function archiveAccount() {
     if (!archiving) return;
@@ -93,6 +176,9 @@ export default function ChartOfAccountsPage() {
   const grouped = data?.grouped || {};
   const shareholder = grouped.Shareholder || [];
   const equityNodes = [...(grouped.Equity || []), ...shareholder];
+  const allCustomersSelected =
+    customerData.rows.length > 0 &&
+    customerData.rows.every((row) => selectedCustomers.includes(Number(row.id)));
 
   return (
     <div>
@@ -155,6 +241,153 @@ export default function ChartOfAccountsPage() {
               </div>
             ) : null}
           </div>
+
+          {canLedger ? (
+            <section className="panel customer-ledger-panel">
+              <div className="panel-head">
+                <div>
+                  <h2>
+                    <Users size={17} /> Customer ledger PDF
+                  </h2>
+                  <p>
+                    Filter customers by city then category, select one or more customers, and download their
+                    combined ledger as a PDF.
+                  </p>
+                </div>
+                {canExportLedger ? (
+                  <div className="header-buttons">
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => exportCustomerLedgers('csv')}
+                      disabled={exportingCustomers}
+                    >
+                      Export CSV
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => exportCustomerLedgers('pdf')}
+                      disabled={exportingCustomers || customersLoading}
+                    >
+                      <Download size={15} />
+                      {selectedCustomers.length
+                        ? `Download selected (${selectedCustomers.length}) PDF`
+                        : 'Download PDF'}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
+              {customerError ? (
+                <div className="alert alert-error">
+                  <AlertCircle size={17} /> {customerError.message}
+                </div>
+              ) : null}
+
+              <div className="form-grid three">
+                <label className="field">
+                  <span className="field-label">City</span>
+                  <select value={customerCity} onChange={(e) => changeCustomerCity(e.target.value)}>
+                    <option value="">All cities</option>
+                    {(customerData.cities || []).map((city) => (
+                      <option key={city.id} value={city.id}>
+                        {city.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span className="field-label">Category</span>
+                  <select value={customerCategory} onChange={(e) => changeCustomerCategory(e.target.value)}>
+                    <option value="">All categories</option>
+                    {(customerData.categories || []).map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="field customer-filter-summary">
+                  <span className="field-label">Matched customers</span>
+                  <strong>
+                    {customersLoading ? 'Loading...' : `${customerData.rows.length} customer(s)`}
+                  </strong>
+                  {selectedCustomers.length ? (
+                    <span>{selectedCustomers.length} selected for export</span>
+                  ) : (
+                    <span>Select customers below or export all matched</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="table-scroll">
+                <table className="data-table compact">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 38 }}>
+                        <input
+                          type="checkbox"
+                          checked={allCustomersSelected}
+                          onChange={(e) => toggleAllCustomers(e.target.checked)}
+                          aria-label="Select all customers"
+                        />
+                      </th>
+                      <th>Customer</th>
+                      <th>Code</th>
+                      <th>City</th>
+                      <th>Category</th>
+                      <th>Mobile</th>
+                      <th className="num">Outstanding balance</th>
+                      <th className="num">Bills</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {customersLoading && !customerData.rows.length ? (
+                      <tr>
+                        <td colSpan={8}>
+                          <Spinner label="Loading customers..." />
+                        </td>
+                      </tr>
+                    ) : !customerData.rows.length ? (
+                      <tr>
+                        <td colSpan={8} className="muted">
+                          No customers match the selected city and category filters.
+                        </td>
+                      </tr>
+                    ) : (
+                      customerData.rows.map((customer) => {
+                        const checked = selectedCustomers.includes(Number(customer.id));
+                        return (
+                          <tr key={customer.id} className={checked ? 'row-selected' : ''}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => toggleCustomer(customer.id, e.target.checked)}
+                                aria-label={`Select ${customer.display_name}`}
+                              />
+                            </td>
+                            <td>
+                              <Link to={`/customers/${customer.id}`} className="table-link">
+                                {customer.display_name || '-'}
+                              </Link>
+                            </td>
+                            <td className="mono">{customer.manual_code || '-'}</td>
+                            <td>{customer.city_name || '-'}</td>
+                            <td>{customer.category_name || '-'}</td>
+                            <td>{customer.mobile || '-'}</td>
+                            <td className="num">{formatMoney(customer.balance)}</td>
+                            <td className="num">{customer.bill_count}</td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
 
           {GROUP_ORDER.map((group) => {
             const nodes = group.key === 'Equity' ? equityNodes : grouped[group.key] || [];

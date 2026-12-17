@@ -14,6 +14,8 @@ const ACTION_LABELS = {
   stock_adjust: 'Stock adjusted',
   password: 'Password changed',
   balance_movement: 'Account movement',
+  voucher_created: 'Voucher created',
+  voucher_updated: 'Voucher updated',
   cancel: 'Cancelled',
   reversal: 'Ledger reversal',
   slip_generated: 'Slip generated',

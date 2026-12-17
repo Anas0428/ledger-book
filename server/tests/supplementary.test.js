@@ -19,6 +19,18 @@ function addDays(dateText, days) {
   return date.toISOString().slice(0, 10);
 }
 
+function pdfMeta(buffer) {
+  const text = Buffer.from(buffer).toString('latin1');
+  const pages = (text.match(/\/Type\s*\/Page\b/g) || []).length;
+  const boxes = [...text.matchAll(/\/MediaBox\s*\[\s*([\d.\-]+)\s+([\d.\-]+)\s+([\d.\-]+)\s+([\d.\-]+)\s*\]/g)].map(
+    (match) => ({
+      width: Number(match[3]) - Number(match[1]),
+      height: Number(match[4]) - Number(match[2]),
+    }),
+  );
+  return { pages, boxes };
+}
+
 async function createUser(username, role, password = 'User@12345') {
   const created = await admin.request('/api/users', {
     method: 'POST',
@@ -147,7 +159,7 @@ test('sales workflow generates, previews, exports, shares and versions a persist
   assert.match(doc.slip.filename, /^sales-slip-SS-\d{6}\.pdf$/);
   assert.equal(doc.slip.status, 'active');
   assert.equal(doc.slip.version, 1);
-  assert.equal(doc.slip.template_version, 1);
+  assert.equal(doc.slip.template_version, 2);
   assert.ok(doc.slip.size_bytes > 1000);
   assert.equal(doc.slip.generated_by_name, 'Administrator');
 
@@ -882,7 +894,7 @@ test('backup and restore preserve slip PDFs, revisions and regeneration data', a
   assert.ok(revisions[0].reason);
   const slipRow = await getDb().prepare('SELECT pdf_data, template_version, generated_by FROM slips WHERE id = ?').get(slipId);
   assert.ok(slipRow.pdf_data.length > 0);
-  assert.equal(slipRow.template_version, 1);
+  assert.equal(slipRow.template_version, 2);
   assert.ok(slipRow.generated_by);
 
   const backupTree = await admin.request('/api/accounts/tree?include_archived=1');
@@ -910,4 +922,498 @@ test('backup and restore preserve slip PDFs, revisions and regeneration data', a
   assert.equal(newSale.status, 201, JSON.stringify(newSale.data));
   assert.ok(newSale.data.slip);
   assert.ok(beforeBytes.length > 0);
+});
+
+test('bills show previous, current and final balances with content-sized PDFs and allow multiple bills per date', async () => {
+  const customer = await admin.request('/api/customers', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      account_title: 'Balance Test Customer',
+      first_name: 'Balance',
+      last_name: 'Customer',
+      mobile: '03006660101',
+      email: 'balance.customer@example.com',
+      address: 'Balance Street',
+    },
+  });
+  assert.equal(customer.status, 201, JSON.stringify(customer.data));
+  const balanceCustomerId = customer.data.id;
+
+  const item = await admin.request('/api/items', {
+    method: 'POST',
+    body: {
+      title: 'Balance Test Item',
+      manual_code: 'BAL-ITEM',
+      opening_qty: 50,
+      purchase_price: 50,
+      sale_price: 100,
+    },
+  });
+  assert.equal(item.status, 201, JSON.stringify(item.data));
+  const itemId = item.data.id;
+  const date1 = addDays(todayInput(), -5);
+  const date2 = addDays(todayInput(), -4);
+
+  async function createSale(amount, date) {
+    const res = await admin.request('/api/sales', {
+      method: 'POST',
+      body: {
+        party_id: balanceCustomerId,
+        document_date: date,
+        lines: [{ item_id: itemId, description: 'Balance line', unit: 'pcs', qty: 1, unit_price: amount }],
+      },
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.data));
+    return res.data;
+  }
+
+  const s1 = await createSale(200, date1);
+  const s2 = await createSale(150, date1);
+  const s3 = await createSale(100, date2);
+  assert.deepEqual(s1.balances, { previous_balance: 0, current_bill: 200, final_balance: 200 });
+  assert.deepEqual(s2.balances, { previous_balance: 200, current_bill: 150, final_balance: 350 });
+  assert.deepEqual(s3.balances, { previous_balance: 350, current_bill: 100, final_balance: 450 });
+
+  const s2Detail = await admin.request(`/api/sales/${s2.transaction.id}`);
+  assert.equal(s2Detail.status, 200);
+  assert.deepEqual(s2Detail.data.balances, s2.balances);
+  assert.equal(s2Detail.data.permissions.edit, true);
+  assert.equal(s2Detail.data.transaction.number, s2.transaction.number);
+
+  const slipPdf = await admin.request(`/api/sales/${s2.transaction.id}/slip/download`);
+  assert.equal(slipPdf.status, 200);
+  const slipMeta = pdfMeta(slipPdf.buffer);
+  assert.equal(slipMeta.pages, 1);
+  assert.equal(slipMeta.boxes.length, 1);
+  assert.ok(slipMeta.boxes[0].height < 841.89, `expected custom slip height, got ${slipMeta.boxes[0].height}`);
+  assert.ok(slipMeta.boxes[0].height > 300);
+
+  const preview = await admin.request(`/api/sales/${s1.transaction.id}/slip/preview`);
+  assert.equal(preview.status, 200);
+  assert.equal(pdfMeta(preview.buffer).pages, 1);
+
+  const supplier = await admin.request('/api/suppliers', {
+    method: 'POST',
+    body: {
+      account_title: 'Balance Test Supplier',
+      first_name: 'Balance',
+      last_name: 'Supplier',
+      mobile: '03006660102',
+      email: 'balance.supplier@example.com',
+      address: 'Supplier Street',
+    },
+  });
+  assert.equal(supplier.status, 201, JSON.stringify(supplier.data));
+  const supplierId = supplier.data.id;
+
+  async function createPurchase(amount, date) {
+    const res = await admin.request('/api/purchases', {
+      method: 'POST',
+      body: {
+        party_id: supplierId,
+        document_date: date,
+        lines: [{ item_id: itemId, description: 'Purchase line', unit: 'pcs', qty: 1, unit_cost: amount }],
+      },
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.data));
+    return res.data;
+  }
+
+  const p1 = await createPurchase(500, date1);
+  const p2 = await createPurchase(300, date1);
+  assert.deepEqual(p1.balances, { previous_balance: 0, current_bill: 500, final_balance: 500 });
+  assert.deepEqual(p2.balances, { previous_balance: 500, current_bill: 300, final_balance: 800 });
+  const p2Detail = await admin.request(`/api/purchases/${p2.transaction.id}`);
+  assert.equal(p2Detail.status, 200);
+  assert.deepEqual(p2Detail.data.balances, p2.balances);
+});
+
+test('admin can edit finalized sales and purchases with stock and ledger reversal/reposting', async () => {
+  const { getDb } = await import('../src/db/database.js');
+  const customer = await admin.request('/api/customers', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      account_title: 'Edit Test Customer',
+      first_name: 'Edit',
+      last_name: 'Customer',
+      mobile: '03006660103',
+    },
+  });
+  assert.equal(customer.status, 201, JSON.stringify(customer.data));
+  const item = await admin.request('/api/items', {
+    method: 'POST',
+    body: {
+      title: 'Edit Test Item',
+      manual_code: 'EDIT-ITEM',
+      opening_qty: 10,
+      purchase_price: 40,
+      sale_price: 100,
+    },
+  });
+  assert.equal(item.status, 201, JSON.stringify(item.data));
+  const itemId = item.data.id;
+  const date = addDays(todayInput(), -1);
+
+  const createdSale = await admin.request('/api/sales', {
+    method: 'POST',
+    body: {
+      party_id: customer.data.id,
+      document_date: date,
+      lines: [{ item_id: itemId, description: 'Editable sale', unit: 'pcs', qty: 2, unit_price: 100 }],
+    },
+  });
+  assert.equal(createdSale.status, 201, JSON.stringify(createdSale.data));
+  const saleId = createdSale.data.transaction.id;
+  assert.equal((await admin.request(`/api/items/${itemId}`)).data.stock_qty, 8);
+
+  const updatedSale = await admin.request(`/api/sales/${saleId}`, {
+    method: 'PUT',
+    body: {
+      party_id: customer.data.id,
+      document_date: date,
+      tax_total: 5,
+      lines: [{ item_id: itemId, description: 'Edited sale', unit: 'pcs', qty: 3, unit_price: 100 }],
+    },
+  });
+  assert.equal(updatedSale.status, 200, JSON.stringify(updatedSale.data));
+  assert.equal(updatedSale.data.transaction.total, 305);
+  assert.equal(updatedSale.data.transaction.tax_total, 5);
+  assert.equal(updatedSale.data.lines[0].qty, 3);
+  assert.equal(updatedSale.data.lines[0].description, 'Edited sale');
+  assert.equal(updatedSale.data.slip.version, 2);
+  assert.equal(updatedSale.data.slip.template_version, 2);
+  assert.equal(updatedSale.data.balances.current_bill, 305);
+  assert.equal(updatedSale.data.balances.final_balance, 305);
+  assert.equal((await admin.request(`/api/items/${itemId}`)).data.stock_qty, 7);
+
+  const saleLedger = await getDb()
+    .prepare(
+      `SELECT m.direction, m.amount, m.status, m.reversal_of_id
+       FROM account_movements m
+       WHERE m.source_type = 'sale' AND m.source_id = ?
+         AND m.account_id = (SELECT id FROM accounts WHERE code = '1100')`,
+    )
+    .all(saleId);
+  const saleNet = saleLedger.reduce(
+    (sum, row) => sum + (row.direction === 'debit' ? row.amount : -row.amount),
+    0,
+  );
+  assert.equal(saleNet, 30500);
+  assert.ok(saleLedger.some((row) => row.status === 'reversed'));
+  assert.ok(saleLedger.some((row) => row.reversal_of_id));
+  assert.ok(saleLedger.some((row) => row.status === 'posted' && !row.reversal_of_id && row.amount === 30500));
+
+  const supplier = await admin.request('/api/suppliers', {
+    method: 'POST',
+    body: {
+      account_title: 'Edit Test Supplier',
+      first_name: 'Edit',
+      last_name: 'Supplier',
+      mobile: '03006660104',
+    },
+  });
+  assert.equal(supplier.status, 201, JSON.stringify(supplier.data));
+  const createdPurchase = await admin.request('/api/purchases', {
+    method: 'POST',
+    body: {
+      party_id: supplier.data.id,
+      document_date: date,
+      lines: [{ item_id: itemId, description: 'Editable purchase', unit: 'pcs', qty: 2, unit_cost: 50 }],
+    },
+  });
+  assert.equal(createdPurchase.status, 201, JSON.stringify(createdPurchase.data));
+  const purchaseId = createdPurchase.data.transaction.id;
+  assert.equal((await admin.request(`/api/items/${itemId}`)).data.stock_qty, 9);
+
+  const updatedPurchase = await admin.request(`/api/purchases/${purchaseId}`, {
+    method: 'PUT',
+    body: {
+      party_id: supplier.data.id,
+      document_date: date,
+      tax_total: 10,
+      lines: [{ item_id: itemId, description: 'Edited purchase', unit: 'pcs', qty: 4, unit_cost: 50 }],
+    },
+  });
+  assert.equal(updatedPurchase.status, 200, JSON.stringify(updatedPurchase.data));
+  assert.equal(updatedPurchase.data.transaction.total, 210);
+  assert.equal(updatedPurchase.data.slip.version, 2);
+  assert.equal((await admin.request(`/api/items/${itemId}`)).data.stock_qty, 11);
+
+  const purchaseLedger = await getDb()
+    .prepare(
+      `SELECT m.direction, m.amount, m.status, m.reversal_of_id
+       FROM account_movements m
+       WHERE m.source_type = 'purchase' AND m.source_id = ?
+         AND m.account_id = (SELECT id FROM accounts WHERE code = '1200')`,
+    )
+    .all(purchaseId);
+  const purchaseNet = purchaseLedger.reduce(
+    (sum, row) => sum + (row.direction === 'debit' ? row.amount : -row.amount),
+    0,
+  );
+  assert.equal(purchaseNet, 21000);
+  assert.ok(purchaseLedger.some((row) => row.status === 'reversed'));
+  assert.ok(purchaseLedger.some((row) => row.reversal_of_id));
+});
+
+test('general vouchers are serial-numbered, searchable, editable and allow multiple entries per date', async () => {
+  const account1 = await admin.request('/api/accounts', {
+    method: 'POST',
+    body: { code: 'VCH1', title: 'Voucher Test Account 1', classification: 'Asset', opening_balance: 0 },
+  });
+  assert.equal(account1.status, 201, JSON.stringify(account1.data));
+  const account2 = await admin.request('/api/accounts', {
+    method: 'POST',
+    body: { code: 'VCH2', title: 'Voucher Test Account 2', classification: 'Asset', opening_balance: 0 },
+  });
+  assert.equal(account2.status, 201, JSON.stringify(account2.data));
+  const date = addDays(todayInput(), -3);
+
+  const next = await admin.request('/api/vouchers/next-number');
+  assert.equal(next.status, 200);
+  assert.match(next.data.voucher_no, /^GV-\d{6}$/);
+
+  const v1 = await admin.request('/api/vouchers', {
+    method: 'POST',
+    body: {
+      account_id: account1.data.id,
+      transaction_date: date,
+      direction: 'debit',
+      amount: 100,
+      note: 'First same-date voucher',
+      reference: 'REF-1',
+    },
+  });
+  assert.equal(v1.status, 201, JSON.stringify(v1.data));
+  assert.equal(v1.data.voucher_no, next.data.voucher_no);
+
+  const v2 = await admin.request('/api/vouchers', {
+    method: 'POST',
+    body: {
+      account_id: account1.data.id,
+      transaction_date: date,
+      direction: 'credit',
+      amount: 40,
+      note: 'Second same-date voucher',
+      reference: 'REF-2',
+    },
+  });
+  assert.equal(v2.status, 201, JSON.stringify(v2.data));
+  assert.notEqual(v2.data.voucher_no, v1.data.voucher_no);
+  assert.ok(Number(v2.data.voucher_no.slice(3)) > Number(v1.data.voucher_no.slice(3)));
+
+  const custom = await admin.request('/api/vouchers', {
+    method: 'POST',
+    body: {
+      account_id: account2.data.id,
+      voucher_no: 'GV-UNIQUE-1',
+      transaction_date: date,
+      direction: 'debit',
+      amount: 75.5,
+      note: 'Custom serial voucher',
+    },
+  });
+  assert.equal(custom.status, 201, JSON.stringify(custom.data));
+  assert.equal(custom.data.voucher_no, 'GV-UNIQUE-1');
+
+  const duplicate = await admin.request('/api/vouchers', {
+    method: 'POST',
+    body: {
+      account_id: account2.data.id,
+      voucher_no: '  gv-unique-1 ',
+      transaction_date: date,
+      direction: 'credit',
+      amount: 10,
+    },
+  });
+  assert.equal(duplicate.status, 409);
+
+  const bySerial = await admin.request('/api/vouchers/GV-UNIQUE-1');
+  assert.equal(bySerial.status, 200);
+  assert.equal(bySerial.data.id, custom.data.id);
+  const voucherSearch = await admin.request('/api/vouchers?q=GV-UNIQUE-1');
+  assert.equal(voucherSearch.status, 200);
+  assert.equal(voucherSearch.data.rows.length, 1);
+  assert.equal(voucherSearch.data.rows[0].voucher_no, 'GV-UNIQUE-1');
+
+  const ledgerByVoucher = await admin.request('/api/ledger?voucher_no=GV-UNIQUE-1');
+  assert.equal(ledgerByVoucher.status, 200);
+  assert.equal(ledgerByVoucher.data.entries.length, 1);
+  assert.equal(ledgerByVoucher.data.entries[0].voucher_no, 'GV-UNIQUE-1');
+  const ledgerSearch = await admin.request('/api/ledger?q=GV-UNIQUE-1');
+  assert.equal(ledgerSearch.status, 200);
+  assert.ok(ledgerSearch.data.entries.some((entry) => entry.voucher_no === 'GV-UNIQUE-1'));
+
+  const updated = await admin.request(`/api/vouchers/${custom.data.id}`, {
+    method: 'PUT',
+    body: {
+      account_id: account1.data.id,
+      voucher_no: 'GV-UNIQUE-2',
+      transaction_date: date,
+      direction: 'credit',
+      amount: 125.25,
+      note: 'Updated custom voucher',
+      reference: 'REF-UPDATED',
+    },
+  });
+  assert.equal(updated.status, 200, JSON.stringify(updated.data));
+  assert.equal(updated.data.voucher_no, 'GV-UNIQUE-2');
+  assert.equal(updated.data.account_id, account1.data.id);
+  assert.equal(updated.data.direction, 'credit');
+  assert.equal(updated.data.amount, 125.25);
+  assert.equal(updated.data.note, 'Updated custom voucher');
+  assert.ok(updated.data.updated_by_name);
+
+  const oldSearch = await admin.request('/api/ledger?voucher_no=GV-UNIQUE-1');
+  assert.equal(oldSearch.status, 200);
+  assert.equal(oldSearch.data.entries.length, 0);
+  const newSearch = await admin.request('/api/ledger?voucher_no=GV-UNIQUE-2');
+  assert.equal(newSearch.status, 200);
+  assert.equal(newSearch.data.entries.length, 1);
+  assert.equal(newSearch.data.entries[0].credit, 125.25);
+  assert.equal(newSearch.data.entries[0].account_id, account1.data.id);
+
+  const ledgerPdf = await admin.request(`/api/ledger/export?account_id=${account1.data.id}&format=pdf`);
+  assert.equal(ledgerPdf.status, 200);
+  assert.match(ledgerPdf.headers.get('content-type'), /application\/pdf/);
+  const ledgerMeta = pdfMeta(ledgerPdf.buffer);
+  assert.equal(ledgerMeta.pages, 1);
+  assert.equal(ledgerMeta.boxes.length, 1);
+  assert.ok(ledgerMeta.boxes[0].height < 595.28, `expected custom ledger height, got ${ledgerMeta.boxes[0].height}`);
+
+  const movement = await admin.request(`/api/accounts/${account2.data.id}/movements`, {
+    method: 'POST',
+    body: { amount: 20, direction: 'debit', transaction_date: date, note: 'Auto serial movement' },
+  });
+  assert.equal(movement.status, 201, JSON.stringify(movement.data));
+  const movementLedger = await admin.request('/api/ledger?q=Auto%20serial%20movement');
+  assert.equal(movementLedger.status, 200);
+  assert.ok(movementLedger.data.entries.some((entry) => /^GV-\d{6}$/.test(entry.voucher_no || '')));
+});
+
+test('customers support city/category filtering and selected customer ledger PDF export', async () => {
+  const cityA = await admin.request('/api/cities', { method: 'POST', body: { title: 'Ledger Test City A' } });
+  assert.equal(cityA.status, 201, JSON.stringify(cityA.data));
+  const cityB = await admin.request('/api/cities', { method: 'POST', body: { title: 'Ledger Test City B' } });
+  assert.equal(cityB.status, 201, JSON.stringify(cityB.data));
+  const catX = await admin.request('/api/categories', {
+    method: 'POST',
+    body: { title: 'Ledger Test Cat X', code: 'LTX' },
+  });
+  assert.equal(catX.status, 201, JSON.stringify(catX.data));
+  const catY = await admin.request('/api/categories', {
+    method: 'POST',
+    body: { title: 'Ledger Test Cat Y', code: 'LTY' },
+  });
+  assert.equal(catY.status, 201, JSON.stringify(catY.data));
+
+  async function createCustomer(title, mobile, cityId, categoryId) {
+    const res = await admin.request('/api/customers', {
+      method: 'POST',
+      body: {
+        registration_date: todayInput(),
+        account_title: title,
+        first_name: title.split(' ')[0],
+        last_name: 'Ledger',
+        mobile,
+        city_id: cityId,
+        category_id: categoryId,
+      },
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.data));
+    return res.data;
+  }
+
+  const c1 = await createCustomer('Ledger CityA CatX One', '03006660201', cityA.data.id, catX.data.id);
+  const c2 = await createCustomer('Ledger CityA CatX Two', '03006660202', cityA.data.id, catX.data.id);
+  const c3 = await createCustomer('Ledger CityA CatY One', '03006660203', cityA.data.id, catY.data.id);
+  const c4 = await createCustomer('Ledger CityB CatX One', '03006660204', cityB.data.id, catX.data.id);
+
+  const fetched = await admin.request(`/api/customers/${c1.id}`);
+  assert.equal(fetched.status, 200);
+  assert.equal(fetched.data.category_id, catX.data.id);
+
+  const item = await admin.request('/api/items', {
+    method: 'POST',
+    body: {
+      title: 'Ledger Export Item',
+      manual_code: 'LED-EXP',
+      opening_qty: 100,
+      purchase_price: 50,
+      sale_price: 100,
+    },
+  });
+  assert.equal(item.status, 201, JSON.stringify(item.data));
+  const itemId = item.data.id;
+
+  async function saleFor(customerId, amount, date) {
+    const res = await admin.request('/api/sales', {
+      method: 'POST',
+      body: {
+        party_id: customerId,
+        document_date: date,
+        lines: [{ item_id: itemId, description: 'Ledger sale', unit: 'pcs', qty: 1, unit_price: amount }],
+      },
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.data));
+    return res.data;
+  }
+
+  await saleFor(c1.id, 200, addDays(todayInput(), -2));
+  await saleFor(c1.id, 150, addDays(todayInput(), -1));
+  await saleFor(c2.id, 300, addDays(todayInput(), -1));
+  await saleFor(c3.id, 400, addDays(todayInput(), -1));
+  await saleFor(c4.id, 500, addDays(todayInput(), -1));
+
+  const filtered = await admin.request(
+    `/api/ledger/customers?city_id=${cityA.data.id}&category_id=${catX.data.id}`,
+  );
+  assert.equal(filtered.status, 200, JSON.stringify(filtered.data));
+  assert.deepEqual(
+    filtered.data.rows.map((row) => row.id).sort((a, b) => a - b),
+    [c1.id, c2.id].sort((a, b) => a - b),
+  );
+  const row1 = filtered.data.rows.find((row) => row.id === c1.id);
+  assert.equal(row1.city_name, 'Ledger Test City A');
+  assert.equal(row1.category_name, 'Ledger Test Cat X');
+  assert.equal(row1.balance, 350);
+  assert.equal(row1.bill_count, 2);
+  assert.ok(filtered.data.categories.some((cat) => cat.id === catX.data.id));
+  assert.ok(filtered.data.categories.some((cat) => cat.id === catY.data.id));
+
+  const cityBCustomers = await admin.request(
+    `/api/ledger/customers?city_id=${cityB.data.id}&category_id=${catX.data.id}`,
+  );
+  assert.equal(cityBCustomers.status, 200);
+  assert.deepEqual(cityBCustomers.data.rows.map((row) => row.id), [c4.id]);
+  assert.ok(!cityBCustomers.data.categories.some((cat) => cat.id === catY.data.id));
+
+  const allCustomers = await admin.request('/api/ledger/customers');
+  assert.equal(allCustomers.status, 200);
+  assert.ok(allCustomers.data.rows.some((row) => row.id === c4.id));
+
+  const csv = await admin.request(`/api/ledger/customers/export?customer_ids=${c1.id}&format=csv`);
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get('content-type'), /text\/csv/);
+  assert.match(csv.data, /Previous Balance,Current Bill,Final Balance/);
+  const csvLines = csv.data.split(/\r?\n/).filter(Boolean);
+  assert.equal(csvLines.length, 3);
+  assert.match(csvLines[1], /,0\.00,200\.00,200\.00,finalized$/);
+  assert.match(csvLines[2], /,200\.00,150\.00,350\.00,finalized$/);
+
+  const customerPdf = await admin.request(
+    `/api/ledger/customers/export?city_id=${cityA.data.id}&category_id=${catX.data.id}&format=pdf`,
+  );
+  assert.equal(customerPdf.status, 200);
+  assert.match(customerPdf.headers.get('content-type'), /application\/pdf/);
+  assert.equal(customerPdf.headers.get('x-export-count'), '2');
+  const customerPdfMeta = pdfMeta(customerPdf.buffer);
+  assert.equal(customerPdfMeta.pages, 1);
+  assert.ok(customerPdfMeta.boxes[0].height < 841.89);
+
+  const subsetPdf = await admin.request(`/api/ledger/customers/export?customer_ids=${c2.id}&format=pdf`);
+  assert.equal(subsetPdf.status, 200);
+  assert.equal(subsetPdf.headers.get('x-export-count'), '1');
 });

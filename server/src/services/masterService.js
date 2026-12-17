@@ -249,7 +249,7 @@ export function validatePayload(resource, payload, { user, existing = null }) {
   }
 
   for (const [name, value] of Object.entries(resource.force || {})) {
-    if (fields.has(name)) data[name] = value;
+    data[name] = value;
   }
 
   // Force-created reference rows still need their required fields validated.

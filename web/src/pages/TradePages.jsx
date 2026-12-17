@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   Download,
+  Edit3,
   Eye,
   FileText,
   Loader2,
@@ -265,9 +266,19 @@ function TradeListPage({ docType }) {
                       )}
                     </td>
                     <td className="num">
-                      <Link to={`/${meta.plural}/${row.id}`} className="btn btn-secondary btn-sm">
-                        <Eye size={14} /> Open
-                      </Link>
+                      <div className="row-actions">
+                        <Link to={`/${meta.plural}/${row.id}`} className="btn btn-secondary btn-sm">
+                          <Eye size={14} /> Detail
+                        </Link>
+                        {(row.can_edit ?? canWrite) ? (
+                          <Link
+                            to={`/${meta.plural}/${row.id}?edit=1`}
+                            className="btn btn-secondary btn-sm"
+                          >
+                            <Edit3 size={14} /> Edit
+                          </Link>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -311,27 +322,57 @@ function TradeListPage({ docType }) {
   );
 }
 
-function TradeCreateModal({ docType, meta, onClose, onCreated }) {
+function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, initial = null }) {
   const { notify } = useToast();
+  const editMode = Boolean(initial?.transaction?.id);
   const [parties, setParties] = useState([]);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
-  const [partyId, setPartyId] = useState('');
-  const [documentDate, setDocumentDate] = useState(todayInput());
-  const [notes, setNotes] = useState('');
-  const [taxTotal, setTaxTotal] = useState('');
-  const [additionalCharges, setAdditionalCharges] = useState('');
-  const [lines, setLines] = useState([blankLine()]);
+  const [partyId, setPartyId] = useState(
+    initial ? String(initial.transaction?.[docType === 'sale' ? 'customer_id' : 'supplier_id'] ?? '') : '',
+  );
+  const [documentDate, setDocumentDate] = useState(
+    initial?.transaction?.document_date ? String(initial.transaction.document_date).slice(0, 10) : todayInput(),
+  );
+  const [notes, setNotes] = useState(initial?.transaction?.notes || '');
+  const [taxTotal, setTaxTotal] = useState(
+    initial?.transaction ? String(initial.transaction.tax_total ?? '') : '',
+  );
+  const [additionalCharges, setAdditionalCharges] = useState(
+    initial?.transaction ? String(initial.transaction.additional_charges ?? '') : '',
+  );
+  const [lines, setLines] = useState(
+    initial?.lines?.length
+      ? initial.lines.map((line) => ({
+          item_id: String(line.item_id ?? ''),
+          description: line.description || '',
+          qty: String(line.qty ?? '1'),
+          unit: line.unit || '',
+          rate: String((line.unit_price ?? line.unit_cost) ?? ''),
+          discount: String(line.discount ?? ''),
+        }))
+      : [blankLine()],
+  );
 
   useEffect(() => {
     let active = true;
-    Promise.all([api(`${meta.partyEndpoint}?pageSize=200`), api('/items?pageSize=200')])
+    Promise.all([
+      api(`${meta.partyEndpoint}?pageSize=200${editMode ? '&include_archived=1' : ''}`),
+      api(`/items?pageSize=200${editMode ? '&include_archived=1' : ''}`),
+    ])
       .then(([partyData, itemData]) => {
         if (!active) return;
-        setParties(partyData.rows || []);
+        const loadedParties = partyData.rows || [];
+        if (
+          initial?.party?.id &&
+          !loadedParties.some((party) => String(party.id) === String(initial.party.id))
+        ) {
+          loadedParties.push(initial.party);
+        }
+        setParties(loadedParties);
         setItems(itemData.rows || []);
       })
       .catch((err) => active && setError(err))
@@ -339,7 +380,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated }) {
     return () => {
       active = false;
     };
-  }, [meta.partyEndpoint]);
+  }, [meta.partyEndpoint, editMode, initial?.party]);
 
   const totals = useMemo(() => computeTotals(lines, taxTotal, additionalCharges), [lines, taxTotal, additionalCharges]);
 
@@ -363,6 +404,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated }) {
 
   function payload() {
     return {
+      ...(editMode ? { id: initial.transaction.id } : {}),
       party_id: partyId ? Number(partyId) : null,
       document_date: documentDate,
       notes: notes.trim() || null,
@@ -420,8 +462,12 @@ function TradeCreateModal({ docType, meta, onClose, onCreated }) {
     setError(null);
     setFieldErrors({});
     try {
-      const result = await api(`/${meta.plural}`, { method: 'POST', body: payload() });
-      onCreated(result);
+      const result = await api(
+        editMode ? `/${meta.plural}/${initial.transaction.id}` : `/${meta.plural}`,
+        { method: editMode ? 'PUT' : 'POST', body: payload() },
+      );
+      if (onSaved) onSaved(result);
+      else onCreated(result);
     } catch (err) {
       setError(err);
       setFieldErrors(err.fields || {});
@@ -433,7 +479,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated }) {
 
   if (loading) {
     return (
-      <Modal title={`New ${meta.singular}`} onClose={onClose} size="lg">
+      <Modal title={editMode ? `Edit ${meta.singular}` : `New ${meta.singular}`} onClose={onClose} size="lg">
         <Spinner label="Loading form data..." />
       </Modal>
     );
@@ -441,8 +487,12 @@ function TradeCreateModal({ docType, meta, onClose, onCreated }) {
 
   return (
     <Modal
-      title={`New ${meta.singular}`}
-      subtitle="Finalized transactions are posted to the General Ledger and a slip PDF is saved automatically."
+      title={editMode ? `Edit ${meta.singular} ${initial.transaction.number}` : `New ${meta.singular}`}
+      subtitle={
+        editMode
+          ? 'Saving updates reverses and reposts the linked stock and ledger entries, then regenerates the slip PDF.'
+          : 'Finalized transactions are posted to the General Ledger and a slip PDF is saved automatically.'
+      }
       onClose={onClose}
       size="lg"
       footer={
@@ -454,8 +504,8 @@ function TradeCreateModal({ docType, meta, onClose, onCreated }) {
             <Eye size={15} /> Preview slip
           </button>
           <button type="submit" form="trade-create-form" className="btn btn-primary" disabled={saving}>
-            {saving ? <Loader2 size={15} className="spin" /> : <FileText size={15} />}
-            {saving ? 'Saving...' : `Save ${meta.singular}`}
+            {saving ? <Loader2 size={15} className="spin" /> : editMode ? <Edit3 size={15} /> : <FileText size={15} />}
+            {saving ? 'Saving...' : editMode ? 'Save changes' : `Save ${meta.singular}`}
           </button>
         </>
       }
@@ -502,15 +552,15 @@ function TradeCreateModal({ docType, meta, onClose, onCreated }) {
           </div>
           {fieldErrors.lines ? <div className="alert alert-error">{fieldErrors.lines}</div> : null}
           <div className="table-scroll">
-            <table className="data-table compact">
+            <table className="data-table compact trade-lines-table">
               <thead>
                 <tr>
-                  <th style={{ minWidth: 170 }}>Item</th>
-                  <th style={{ minWidth: 150 }}>Description</th>
-                  <th>Qty</th>
-                  <th>Unit</th>
-                  <th>{meta.rateLabel}</th>
-                  <th>Discount</th>
+                  <th style={{ minWidth: 190 }}>Item</th>
+                  <th style={{ minWidth: 170 }}>Description</th>
+                  <th style={{ minWidth: 112 }}>Qty</th>
+                  <th style={{ minWidth: 88 }}>Unit</th>
+                  <th style={{ minWidth: 118 }}>{meta.rateLabel}</th>
+                  <th style={{ minWidth: 108 }}>Discount</th>
                   <th className="num">Line total</th>
                   <th />
                 </tr>
@@ -539,41 +589,49 @@ function TradeCreateModal({ docType, meta, onClose, onCreated }) {
                         placeholder="Description"
                       />
                     </td>
-                    <td style={{ width: 78 }}>
+                    <td className="qty-cell">
                       <input
+                        className="qty-input"
                         type="number"
                         min="0.001"
                         step="0.001"
                         value={line.qty}
                         onChange={(e) => updateLine(index, { qty: e.target.value })}
+                        aria-label="Quantity"
                       />
                     </td>
-                    <td style={{ width: 78 }}>
-                      <input value={line.unit} onChange={(e) => updateLine(index, { unit: e.target.value })} />
+                    <td>
+                      <input
+                        value={line.unit}
+                        onChange={(e) => updateLine(index, { unit: e.target.value })}
+                        aria-label="Unit"
+                      />
                     </td>
-                    <td style={{ width: 105 }}>
+                    <td>
                       <input
                         type="number"
                         min="0"
                         step="0.01"
                         value={line.rate}
                         onChange={(e) => updateLine(index, { rate: e.target.value })}
+                        aria-label={meta.rateLabel}
                       />
                     </td>
-                    <td style={{ width: 96 }}>
+                    <td>
                       <input
                         type="number"
                         min="0"
                         step="0.01"
                         value={line.discount}
                         onChange={(e) => updateLine(index, { discount: e.target.value })}
+                        aria-label="Discount"
                       />
                     </td>
                     <td className="num strong">{formatMoney(totals.lineTotals[index] || 0)}</td>
                     <td>
                       <button
                         type="button"
-                        className="icon-btn danger"
+                        className="btn btn-ghost btn-sm btn-icon-danger"
                         onClick={() => setLines((c) => (c.length > 1 ? c.filter((_, i) => i !== index) : c))}
                         title="Remove line"
                         disabled={lines.length === 1}
@@ -648,6 +706,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated }) {
 function TradeDetailPage({ docType }) {
   const meta = docMeta(docType);
   const { id } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { has } = useAuth();
   const { notify } = useToast();
   const [data, setData] = useState(null);
@@ -656,6 +715,7 @@ function TradeDetailPage({ docType }) {
   const [busy, setBusy] = useState(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [regenerateOpen, setRegenerateOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [reason, setReason] = useState('');
   const [actionError, setActionError] = useState(null);
 
@@ -672,6 +732,12 @@ function TradeDetailPage({ docType }) {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, docType]);
+
+  useEffect(() => {
+    if (searchParams.get('edit') === '1' && data && !editing) {
+      setEditing(true);
+    }
+  }, [searchParams, data, editing]);
 
   async function handleDownload() {
     if (busy) return;
@@ -816,10 +882,18 @@ function TradeDetailPage({ docType }) {
     );
   }
 
-  const { transaction, party, lines, slip, ledger_entries: ledgerEntries, permissions } = data;
+  const { transaction, party, lines, slip, balances, ledger_entries: ledgerEntries, permissions } = data;
   const canGenerate = has('slips.generate');
   const canPreview = has('slips.read');
   const canExport = has('slips.export');
+  const canEdit = permissions?.edit ?? permissions?.write ?? has(meta.writePerm);
+
+  function closeEdit() {
+    setEditing(false);
+    if (searchParams.get('edit')) {
+      setSearchParams({}, { replace: true });
+    }
+  }
 
   return (
     <div>
@@ -831,6 +905,11 @@ function TradeDetailPage({ docType }) {
         backLabel={`Back to ${meta.plural}`}
         actions={
           <div className="header-buttons">
+            {canEdit ? (
+              <button type="button" className="btn btn-secondary" onClick={() => setEditing(true)}>
+                <Edit3 size={16} /> Edit {meta.singular}
+              </button>
+            ) : null}
             {permissions?.can_cancel ? (
               <button
                 type="button"
@@ -849,6 +928,10 @@ function TradeDetailPage({ docType }) {
       />
 
       <div className="detail-grid">
+        <div>
+          <span>Serial number</span>
+          <strong className="mono">{transaction.number}</strong>
+        </div>
         <div>
           <span>Status</span>
           <strong>
@@ -873,6 +956,31 @@ function TradeDetailPage({ docType }) {
           <span>{formatDateTime(transaction.created_at)}</span>
         </div>
       </div>
+
+      <section className="panel balance-panel">
+        <div className="panel-head">
+          <div>
+            <h2>{meta.partyLabel} balance</h2>
+            <p>
+              Previous balance before this bill, the current bill amount, and the resulting final balance.
+            </p>
+          </div>
+        </div>
+        <div className="balance-cards">
+          <div className="balance-card">
+            <span>Previous balance</span>
+            <strong>{formatMoney(balances?.previous_balance ?? 0)}</strong>
+          </div>
+          <div className="balance-card">
+            <span>Current bill</span>
+            <strong>{formatMoney(balances?.current_bill ?? transaction.total)}</strong>
+          </div>
+          <div className="balance-card balance-card-final">
+            <span>Final balance</span>
+            <strong>{formatMoney(balances?.final_balance ?? transaction.total)}</strong>
+          </div>
+        </div>
+      </section>
 
       {transaction.status === 'cancelled' ? (
         <div className="alert alert-warning">
@@ -1089,6 +1197,25 @@ function TradeDetailPage({ docType }) {
           </div>
         )}
       </section>
+
+      {editing ? (
+        <TradeCreateModal
+          docType={docType}
+          meta={meta}
+          initial={data}
+          onClose={closeEdit}
+          onSaved={(saved) => {
+            setEditing(false);
+            if (searchParams.get('edit')) setSearchParams({}, { replace: true });
+            if (saved.slip_error) {
+              notify(`Transaction updated, but slip PDF failed: ${saved.slip_error}`, 'error');
+            } else {
+              notify(`${meta.singularTitle} updated and slip PDF refreshed.`);
+            }
+            load();
+          }}
+        />
+      ) : null}
 
       {cancelOpen ? (
         <Modal

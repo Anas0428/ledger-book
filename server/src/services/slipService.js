@@ -4,8 +4,9 @@ import { recordAudit } from '../core/audit.js';
 import { forbidden, notFound } from '../core/errors.js';
 import { hasPermission } from '../core/permissions.js';
 import { fromMinor } from '../core/money.js';
+import { tradeBalances } from './balanceService.js';
 
-export const SLIP_TEMPLATE_VERSION = 1;
+export const SLIP_TEMPLATE_VERSION = 2;
 
 const DOC_CONFIG = {
   sale: {
@@ -167,18 +168,295 @@ function formatDate(value) {
   return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : text;
 }
 
-export async function renderSlipPdf({ docType, transaction, party, lines, slipNo, companyInfo }) {
+export async function renderSlipPdf({ docType, transaction, party, lines, slipNo, companyInfo, balances }) {
   const config = docConfig(docType);
   const { company, logo } = companyInfo || (await loadCompany());
   const currency = company?.currency || 'PKR';
   const resolvedSlipNo = slipNo || slipNumberFor(docType, transaction.id);
   const generatedAt = nowIso();
+  const resolvedBalances =
+    balances ||
+    (await tradeBalances(docType, transaction, party?.id));
+
+  const PAGE_WIDTH = 595.28;
+  const MARGIN = 36;
+  const pageWidth = PAGE_WIDTH - MARGIN * 2;
+  const startX = MARGIN;
+  const rightX = 360;
+  const rightWidth = PAGE_WIDTH - MARGIN - rightX;
+
+  const columns = [
+    { key: 'idx', label: '#', width: 22, align: 'left' },
+    { key: 'description', label: 'Description', width: 0, align: 'left' },
+    { key: 'qty', label: 'Qty', width: 46, align: 'right' },
+    { key: 'unit', label: 'Unit', width: 38, align: 'left' },
+    { key: 'rate', label: config.rateLabel, width: 66, align: 'right' },
+    { key: 'discount', label: 'Discount', width: 56, align: 'right' },
+    { key: 'amount', label: 'Line Total', width: 74, align: 'right' },
+  ];
+  const fixedWidth = columns.reduce((sum, col) => sum + col.width, 0);
+  columns[1].width = Math.max(120, pageWidth - fixedWidth);
+  const totalWidth = columns.reduce((sum, col) => sum + col.width, 0);
+  const columnX = [];
+  let cursorX = startX;
+  for (const column of columns) {
+    columnX.push(cursorX);
+    cursorX += column.width;
+  }
+
+  function drawSlip(doc, { finalPass, pageHeight }) {
+    let y = MARGIN;
+    let leftEnd = y;
+    if (logo?.data) {
+      try {
+        doc.image(logo.data, startX, y, { fit: [46, 46] });
+      } catch {
+        /* ignore unreadable logo */
+      }
+    }
+    const headerTextX = logo?.data ? startX + 56 : startX;
+    const headerTextWidth = Math.max(120, rightX - 12 - headerTextX);
+    doc.font('Helvetica-Bold').fontSize(18).fillColor('#111827');
+    doc.text(company?.name || 'Ledger Book', headerTextX, y, { width: headerTextWidth });
+    leftEnd = Math.max(leftEnd, doc.y);
+    doc.font('Helvetica').fontSize(8.5).fillColor('#374151');
+    const companyLines = [
+      company?.legal_name,
+      company?.address,
+      [company?.city, company?.country].filter(Boolean).join(', '),
+      company?.phone ? `Phone: ${company.phone}` : null,
+      company?.email ? `Email: ${company.email}` : null,
+      company?.ntn ? `NTN: ${company.ntn}` : null,
+    ].filter((line) => line && String(line).trim());
+    for (const line of companyLines) {
+      doc.text(String(line), headerTextX, doc.y, { width: headerTextWidth });
+      leftEnd = doc.y;
+    }
+
+    doc.font('Helvetica-Bold').fontSize(17).fillColor('#1f2937');
+    doc.text(config.title, rightX, MARGIN, { width: rightWidth, align: 'right' });
+    let rightEnd = doc.y + 2;
+    doc.font('Helvetica').fontSize(9).fillColor('#374151');
+    const rightLines = [
+      `Slip No: ${resolvedSlipNo}`,
+      `Transaction No: ${transaction.number}`,
+      `Date: ${formatDate(transaction.document_date)}`,
+      `Status: ${String(transaction.status || 'finalized').toUpperCase()}`,
+    ];
+    for (const line of rightLines) {
+      doc.text(line, rightX, rightEnd, { width: rightWidth, align: 'right' });
+      rightEnd = doc.y;
+    }
+    if (transaction.status === 'cancelled') {
+      doc.save();
+      doc.rect(rightX + rightWidth - 128, rightEnd + 8, 128, 26).fillAndStroke('#fee2e2', '#dc2626');
+      doc.font('Helvetica-Bold').fontSize(12).fillColor('#b91c1c');
+      doc.text('CANCELLED', rightX + rightWidth - 128, rightEnd + 15, {
+        width: 128,
+        align: 'center',
+      });
+      doc.restore();
+      rightEnd += 42;
+    }
+
+    y = Math.max(leftEnd, rightEnd) + 12;
+    doc.moveTo(startX, y).lineTo(PAGE_WIDTH - MARGIN, y).lineWidth(1).strokeColor('#d1d5db').stroke();
+    y += 12;
+
+    // Party and document details
+    doc.font('Helvetica-Bold').fontSize(8).fillColor('#6b7280');
+    doc.text(config.partyLabel.toUpperCase(), startX, y, { width: pageWidth / 2 });
+    let py = doc.y + 2;
+    doc.font('Helvetica-Bold').fontSize(10).fillColor('#111827');
+    doc.text(partyName(party) || '—', startX, py, { width: pageWidth / 2 - 10 });
+    py = doc.y + 1;
+    doc.font('Helvetica').fontSize(8.5).fillColor('#374151');
+    const partyLines = [
+      party?.mobile ? `Mobile: ${party.mobile}` : null,
+      party?.email ? `Email: ${party.email}` : null,
+      party?.address ? `Address: ${party.address}` : null,
+      party?.manual_code ? `Code: ${party.manual_code}` : null,
+      party?.ntn ? `NTN: ${party.ntn}` : null,
+      party?.cnic ? `CNIC: ${party.cnic}` : null,
+      party?.bank_name ? `Bank: ${party.bank_name}` : null,
+      party?.bank_account_number ? `Account: ${party.bank_account_number}` : null,
+    ].filter(Boolean);
+    for (const line of partyLines) {
+      doc.text(String(line), startX, py, { width: pageWidth / 2 - 10 });
+      py = doc.y;
+    }
+    let partyEnd = py;
+
+    doc.font('Helvetica-Bold').fontSize(8).fillColor('#6b7280');
+    doc.text('DOCUMENT DETAILS', startX + pageWidth / 2, y, { width: pageWidth / 2, align: 'right' });
+    doc.font('Helvetica').fontSize(8.5).fillColor('#374151');
+    doc.text(
+      `Generated: ${new Date(generatedAt).toLocaleString('en-PK')}`,
+      startX + pageWidth / 2,
+      y + 13,
+      { width: pageWidth / 2, align: 'right' },
+    );
+    doc.text(`Currency: ${currency}`, startX + pageWidth / 2, doc.y + 1, {
+      width: pageWidth / 2,
+      align: 'right',
+    });
+    doc.text(`Template: v${SLIP_TEMPLATE_VERSION}`, startX + pageWidth / 2, doc.y + 1, {
+      width: pageWidth / 2,
+      align: 'right',
+    });
+    partyEnd = Math.max(partyEnd, doc.y);
+    y = partyEnd + 14;
+
+    // Items table
+    const drawTableHeader = (headerY) => {
+      doc.rect(startX, headerY, totalWidth, 20).fill('#1f2937');
+      doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
+      columns.forEach((column, index) => {
+        doc.text(column.label, columnX[index] + 4, headerY + 6, {
+          width: column.width - 8,
+          align: column.align,
+          lineBreak: false,
+          ellipsis: true,
+        });
+      });
+      return headerY + 20;
+    };
+
+    y = drawTableHeader(y);
+
+    lines.forEach((line, index) => {
+      const values = {
+        idx: String(index + 1),
+        description: line.description || '',
+        qty: formatQty(line.qty),
+        unit: line.unit || '',
+        rate: formatNumber(line[config.priceColumn]),
+        discount: formatNumber(line.discount),
+        amount: formatNumber(line.line_total),
+      };
+      doc.font('Helvetica').fontSize(8);
+      const heights = columns.map((column) =>
+        doc.heightOfString(values[column.key], { width: column.width - 8 }),
+      );
+      const rowHeight = Math.max(16, ...heights) + 6;
+      if (index % 2 === 0) doc.rect(startX, y, totalWidth, rowHeight).fill('#f3f4f6');
+      doc.fillColor('#111827');
+      columns.forEach((column, colIndex) => {
+        doc.font('Helvetica').fontSize(8);
+        doc.fillColor('#111827');
+        doc.text(values[column.key], columnX[colIndex] + 4, y + 4, {
+          width: column.width - 8,
+          align: column.align,
+        });
+      });
+      doc.moveTo(startX, y + rowHeight).lineTo(startX + totalWidth, y + rowHeight).lineWidth(0.4).strokeColor('#e5e7eb').stroke();
+      y += rowHeight;
+    });
+
+    if (!lines.length) {
+      doc.fillColor('#6b7280').fontSize(9).text('No line items.', startX + 4, y + 8);
+      y += 24;
+    }
+
+    y += 10;
+    const totalsRows = [
+      ['Subtotal', transaction.subtotal],
+      ['Discount', transaction.discount_total],
+      ['Tax', transaction.tax_total],
+      ['Additional charges', transaction.additional_charges],
+    ];
+    const totalsBoxWidth = 235;
+    const totalsX = PAGE_WIDTH - MARGIN - totalsBoxWidth;
+    const totalsStartY = y;
+    doc.font('Helvetica').fontSize(9).fillColor('#374151');
+    totalsRows.forEach(([label, value]) => {
+      doc.text(label, totalsX, y, { width: 120 });
+      doc.text(formatAmount(value, currency), totalsX + 105, y, { width: totalsBoxWidth - 105, align: 'right' });
+      y += 15;
+    });
+    y += 2;
+    doc.moveTo(totalsX, y).lineTo(totalsX + totalsBoxWidth, y).lineWidth(0.8).strokeColor('#9ca3af').stroke();
+    y += 6;
+    doc.font('Helvetica-Bold').fontSize(11).fillColor('#111827');
+    doc.text('Total', totalsX, y, { width: 100 });
+    doc.text(formatAmount(transaction.total, currency), totalsX + 90, y, {
+      width: totalsBoxWidth - 90,
+      align: 'right',
+    });
+    y += 22;
+
+    // Previous / current / final balance summary.
+    const balanceRows = [
+      ['Previous Balance', resolvedBalances.previous_balance],
+      ['Current Bill', resolvedBalances.current_bill],
+      ['Final Balance', resolvedBalances.final_balance],
+    ];
+    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#374151');
+    doc.text('CUSTOMER BALANCE', totalsX, y, { width: totalsBoxWidth });
+    y += 13;
+    balanceRows.forEach(([label, value], index) => {
+      const isFinal = index === balanceRows.length - 1;
+      doc.font(isFinal ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(isFinal ? 10 : 9)
+        .fillColor(isFinal ? '#111827' : '#374151');
+      doc.text(label, totalsX, y, { width: 120 });
+      doc.text(formatAmount(value, currency), totalsX + 105, y, {
+        width: totalsBoxWidth - 105,
+        align: 'right',
+      });
+      y += isFinal ? 18 : 15;
+    });
+
+    if (transaction.notes || transaction.cancel_reason) {
+      y = Math.max(y, totalsStartY) + 4;
+      doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#374151');
+      doc.text('Notes', startX, y, { width: pageWidth });
+      y = doc.y + 2;
+      doc.font('Helvetica').fontSize(8.5).fillColor('#4b5563');
+      doc.text(transaction.notes || '', startX, y, { width: pageWidth });
+      y = doc.y + 4;
+      if (transaction.cancel_reason) {
+        doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#b91c1c');
+        doc.text('Cancellation reason', startX, y, { width: pageWidth });
+        doc.font('Helvetica').fontSize(8.5).fillColor('#7f1d1d');
+        doc.text(transaction.cancel_reason, startX, doc.y + 1, { width: pageWidth });
+        y = doc.y;
+      }
+    }
+
+    if (finalPass) {
+      const footerY = pageHeight - 24;
+      doc.font('Helvetica').fontSize(7).fillColor('#6b7280');
+      doc.text(
+        `Generated by Ledger Book · ${new Date(generatedAt).toISOString()} · ${config.title}`,
+        startX,
+        footerY,
+        { width: pageWidth - 70, lineBreak: false },
+      );
+      doc.text('Page 1 of 1', PAGE_WIDTH - MARGIN - 70, footerY, {
+        width: 70,
+        align: 'right',
+        lineBreak: false,
+      });
+    }
+    return y;
+  }
+
+  // First pass measures the real content height so the page size matches the
+  // bill instead of leaving blank space or spilling onto extra pages.
+  const scratch = new PDFDocument({
+    size: [PAGE_WIDTH, 14000],
+    margin: 0,
+    autoFirstPage: true,
+  });
+  const measuredEnd = drawSlip(scratch, { finalPass: false, pageHeight: 14000 });
+  scratch.end();
+  const pageHeight = Math.min(14300, Math.max(240, Math.ceil(measuredEnd + 48)));
 
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
-      size: 'A4',
-      margin: 36,
-      bufferPages: true,
+      size: [PAGE_WIDTH, pageHeight],
+      margin: 0,
       info: {
         Title: `${config.title} ${resolvedSlipNo}`,
         Author: company?.name || 'Ledger Book',
@@ -190,260 +468,8 @@ export async function renderSlipPdf({ docType, transaction, party, lines, slipNo
     doc.on('data', (chunk) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
-
     try {
-      const pageWidth = doc.page.width - 72;
-      const startX = 36;
-      const rightX = 360;
-      const rightWidth = doc.page.width - 36 - rightX;
-      const configLines = [];
-      let y = 36;
-      let leftEnd = y;
-
-      if (logo?.data) {
-        try {
-          doc.image(logo.data, startX, y, { fit: [46, 46] });
-        } catch {
-          /* ignore unreadable logo */
-        }
-      }
-      const headerTextX = logo?.data ? startX + 56 : startX;
-      const headerTextWidth = Math.max(120, rightX - 12 - headerTextX);
-      doc.font('Helvetica-Bold').fontSize(18).fillColor('#111827');
-      doc.text(company?.name || 'Ledger Book', headerTextX, y, { width: headerTextWidth });
-      leftEnd = Math.max(leftEnd, doc.y);
-      doc.font('Helvetica').fontSize(8.5).fillColor('#374151');
-      const companyLines = [
-        company?.legal_name,
-        company?.address,
-        [company?.city, company?.country].filter(Boolean).join(', '),
-        company?.phone ? `Phone: ${company.phone}` : null,
-        company?.email ? `Email: ${company.email}` : null,
-        company?.ntn ? `NTN: ${company.ntn}` : null,
-      ].filter((line) => line && String(line).trim());
-      for (const line of companyLines) {
-        doc.text(String(line), headerTextX, doc.y, { width: headerTextWidth });
-        leftEnd = doc.y;
-      }
-
-      doc.font('Helvetica-Bold').fontSize(17).fillColor('#1f2937');
-      doc.text(config.title, rightX, 36, { width: rightWidth, align: 'right' });
-      let rightEnd = doc.y + 2;
-      doc.font('Helvetica').fontSize(9).fillColor('#374151');
-      const rightLines = [
-        `Slip No: ${resolvedSlipNo}`,
-        `Transaction No: ${transaction.number}`,
-        `Date: ${formatDate(transaction.document_date)}`,
-        `Status: ${String(transaction.status || 'finalized').toUpperCase()}`,
-      ];
-      for (const line of rightLines) {
-        doc.text(line, rightX, rightEnd, { width: rightWidth, align: 'right' });
-        rightEnd = doc.y;
-      }
-      if (transaction.status === 'cancelled') {
-        doc.save();
-        doc.rect(rightX + rightWidth - 128, rightEnd + 8, 128, 26).fillAndStroke('#fee2e2', '#dc2626');
-        doc.font('Helvetica-Bold').fontSize(12).fillColor('#b91c1c');
-        doc.text('CANCELLED', rightX + rightWidth - 128, rightEnd + 15, {
-          width: 128,
-          align: 'center',
-        });
-        doc.restore();
-        rightEnd += 42;
-      }
-
-      y = Math.max(leftEnd, rightEnd) + 12;
-      doc.moveTo(startX, y).lineTo(doc.page.width - 36, y).lineWidth(1).strokeColor('#d1d5db').stroke();
-      y += 12;
-
-      // Party and document details
-      doc.font('Helvetica-Bold').fontSize(8).fillColor('#6b7280');
-      doc.text(config.partyLabel.toUpperCase(), startX, y, { width: pageWidth / 2 });
-      let py = doc.y + 2;
-      doc.font('Helvetica-Bold').fontSize(10).fillColor('#111827');
-      doc.text(partyName(party) || '—', startX, py, { width: pageWidth / 2 - 10 });
-      py = doc.y + 1;
-      doc.font('Helvetica').fontSize(8.5).fillColor('#374151');
-      const partyLines = [
-        party?.mobile ? `Mobile: ${party.mobile}` : null,
-        party?.email ? `Email: ${party.email}` : null,
-        party?.address ? `Address: ${party.address}` : null,
-        party?.manual_code ? `Code: ${party.manual_code}` : null,
-        party?.ntn ? `NTN: ${party.ntn}` : null,
-        party?.cnic ? `CNIC: ${party.cnic}` : null,
-        party?.bank_name ? `Bank: ${party.bank_name}` : null,
-        party?.bank_account_number ? `Account: ${party.bank_account_number}` : null,
-      ].filter(Boolean);
-      for (const line of partyLines) {
-        doc.text(String(line), startX, py, { width: pageWidth / 2 - 10 });
-        py = doc.y;
-      }
-      let partyEnd = py;
-
-      doc.font('Helvetica-Bold').fontSize(8).fillColor('#6b7280');
-      doc.text('DOCUMENT DETAILS', startX + pageWidth / 2, y, { width: pageWidth / 2, align: 'right' });
-      doc.font('Helvetica').fontSize(8.5).fillColor('#374151');
-      doc.text(
-        `Generated: ${new Date(generatedAt).toLocaleString('en-PK')}`,
-        startX + pageWidth / 2,
-        y + 13,
-        { width: pageWidth / 2, align: 'right' },
-      );
-      doc.text(`Currency: ${currency}`, startX + pageWidth / 2, doc.y + 1, {
-        width: pageWidth / 2,
-        align: 'right',
-      });
-      doc.text(`Template: v${SLIP_TEMPLATE_VERSION}`, startX + pageWidth / 2, doc.y + 1, {
-        width: pageWidth / 2,
-        align: 'right',
-      });
-      partyEnd = Math.max(partyEnd, doc.y);
-      y = partyEnd + 14;
-
-      // Items table
-      const columns = [
-        { key: 'idx', label: '#', width: 22, align: 'left' },
-        { key: 'description', label: 'Description', width: 0, align: 'left' },
-        { key: 'qty', label: 'Qty', width: 44, align: 'right' },
-        { key: 'unit', label: 'Unit', width: 38, align: 'left' },
-        { key: 'rate', label: config.rateLabel, width: 66, align: 'right' },
-        { key: 'discount', label: 'Discount', width: 56, align: 'right' },
-        { key: 'amount', label: 'Line Total', width: 74, align: 'right' },
-      ];
-      const fixedWidth = columns.reduce((sum, col) => sum + col.width, 0);
-      columns[1].width = Math.max(120, pageWidth - fixedWidth);
-      const totalWidth = columns.reduce((sum, col) => sum + col.width, 0);
-      const columnX = [];
-      let cursorX = startX;
-      for (const column of columns) {
-        columnX.push(cursorX);
-        cursorX += column.width;
-      }
-
-      const drawTableHeader = (headerY) => {
-        doc.rect(startX, headerY, totalWidth, 20).fill('#1f2937');
-        doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
-        columns.forEach((column, index) => {
-          doc.text(column.label, columnX[index] + 4, headerY + 6, {
-            width: column.width - 8,
-            align: column.align,
-            lineBreak: false,
-            ellipsis: true,
-          });
-        });
-        return headerY + 20;
-      };
-
-      y = drawTableHeader(y);
-
-      lines.forEach((line, index) => {
-        const values = {
-          idx: String(index + 1),
-          description: line.description || '',
-          qty: formatQty(line.qty),
-          unit: line.unit || '',
-          rate: formatNumber(line[config.priceColumn]),
-          discount: formatNumber(line.discount),
-          amount: formatNumber(line.line_total),
-        };
-        doc.font('Helvetica').fontSize(8);
-        const heights = columns.map((column) =>
-          doc.heightOfString(values[column.key], { width: column.width - 8 }),
-        );
-        const rowHeight = Math.max(16, ...heights) + 6;
-        if (y + rowHeight > doc.page.height - 74) {
-          doc.addPage();
-          y = drawTableHeader(36);
-        }
-        if (index % 2 === 0) doc.rect(startX, y, totalWidth, rowHeight).fill('#f3f4f6');
-        doc.fillColor('#111827');
-        columns.forEach((column, colIndex) => {
-          doc.font(column.key === 'description' ? 'Helvetica' : 'Helvetica').fontSize(8);
-          doc.fillColor('#111827');
-          doc.text(values[column.key], columnX[colIndex] + 4, y + 4, {
-            width: column.width - 8,
-            align: column.align,
-          });
-        });
-        doc.moveTo(startX, y + rowHeight).lineTo(startX + totalWidth, y + rowHeight).lineWidth(0.4).strokeColor('#e5e7eb').stroke();
-        y += rowHeight;
-      });
-
-      if (!lines.length) {
-        doc.fillColor('#6b7280').fontSize(9).text('No line items.', startX + 4, y + 8);
-        y += 24;
-      }
-
-      y += 10;
-      const totalsRows = [
-        ['Subtotal', transaction.subtotal],
-        ['Discount', transaction.discount_total],
-        ['Tax', transaction.tax_total],
-        ['Additional charges', transaction.additional_charges],
-      ];
-      const totalsBoxWidth = 235;
-      const totalsX = doc.page.width - 36 - totalsBoxWidth;
-      const neededHeight = totalsRows.length * 15 + 44;
-      if (y + neededHeight > doc.page.height - 60) {
-        doc.addPage();
-        y = 36;
-      }
-      const totalsStartY = y;
-      doc.font('Helvetica').fontSize(9).fillColor('#374151');
-      totalsRows.forEach(([label, value]) => {
-        doc.text(label, totalsX, y, { width: 120 });
-        doc.text(formatAmount(value, currency), totalsX + 105, y, { width: totalsBoxWidth - 105, align: 'right' });
-        y += 15;
-      });
-      y += 2;
-      doc.moveTo(totalsX, y).lineTo(totalsX + totalsBoxWidth, y).lineWidth(0.8).strokeColor('#9ca3af').stroke();
-      y += 6;
-      doc.font('Helvetica-Bold').fontSize(11).fillColor('#111827');
-      doc.text('Total', totalsX, y, { width: 100 });
-      doc.text(formatAmount(transaction.total, currency), totalsX + 90, y, {
-        width: totalsBoxWidth - 90,
-        align: 'right',
-      });
-      y += 22;
-
-      if (transaction.notes || transaction.cancel_reason) {
-        y = Math.max(y, totalsStartY) + 4;
-        if (y > doc.page.height - 90) {
-          doc.addPage();
-          y = 36;
-        }
-        doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#374151');
-        doc.text('Notes', startX, y, { width: pageWidth });
-        y = doc.y + 2;
-        doc.font('Helvetica').fontSize(8.5).fillColor('#4b5563');
-        doc.text(transaction.notes || '', startX, y, { width: pageWidth });
-        y = doc.y + 4;
-        if (transaction.cancel_reason) {
-          doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#b91c1c');
-          doc.text('Cancellation reason', startX, y, { width: pageWidth });
-          doc.font('Helvetica').fontSize(8.5).fillColor('#7f1d1d');
-          doc.text(transaction.cancel_reason, startX, doc.y + 1, { width: pageWidth });
-          y = doc.y;
-        }
-      }
-
-      const range = doc.bufferedPageRange();
-      for (let i = 0; i < range.count; i += 1) {
-        doc.switchToPage(range.start + i);
-        const footerY = doc.page.height - 26;
-        doc.font('Helvetica').fontSize(7).fillColor('#6b7280');
-        doc.text(
-          `Generated by Ledger Book · ${new Date(generatedAt).toISOString()} · ${config.title}`,
-          startX,
-          footerY,
-          { width: pageWidth - 70, lineBreak: false },
-        );
-        doc.text(`Page ${i + 1} of ${range.count}`, doc.page.width - 36 - 70, footerY, {
-          width: 70,
-          align: 'right',
-          lineBreak: false,
-        });
-      }
+      drawSlip(doc, { finalPass: true, pageHeight });
       doc.end();
     } catch (error) {
       reject(error);

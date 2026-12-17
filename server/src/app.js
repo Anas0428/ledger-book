@@ -22,6 +22,7 @@ import uploadsRouter from './routes/uploads.js';
 import salesRouter from './routes/sales.js';
 import purchasesRouter from './routes/purchases.js';
 import ledgerRouter from './routes/ledger.js';
+import vouchersRouter from './routes/vouchers.js';
 import expenseMappingsRouter from './routes/expenseMappings.js';
 
 export function createApp() {
@@ -72,6 +73,7 @@ export function createApp() {
   app.use('/api/sales', salesRouter);
   app.use('/api/purchases', purchasesRouter);
   app.use('/api/ledger', ledgerRouter);
+  app.use('/api/vouchers', vouchersRouter);
   app.use('/api/expense-mappings', expenseMappingsRouter);
   app.use('/api', uploadsRouter);
   app.use('/api', resourcesRouter);

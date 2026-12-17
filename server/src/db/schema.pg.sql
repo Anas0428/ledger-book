@@ -409,6 +409,14 @@ ALTER TABLE account_movements ADD COLUMN IF NOT EXISTS source_id INTEGER;
 ALTER TABLE account_movements ADD COLUMN IF NOT EXISTS posted_at TEXT;
 ALTER TABLE account_movements ADD COLUMN IF NOT EXISTS account_code_snapshot TEXT;
 ALTER TABLE account_movements ADD COLUMN IF NOT EXISTS account_name_snapshot TEXT;
+ALTER TABLE account_movements ADD COLUMN IF NOT EXISTS voucher_no TEXT;
+ALTER TABLE account_movements ADD COLUMN IF NOT EXISTS updated_at TEXT;
+ALTER TABLE account_movements ADD COLUMN IF NOT EXISTS updated_by INTEGER;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_account_movements_voucher_no
+  ON account_movements(lower(trim(voucher_no)))
+  WHERE voucher_no IS NOT NULL AND trim(voucher_no) <> '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS category_id INTEGER REFERENCES categories(id);
+CREATE INDEX IF NOT EXISTS ix_customers_category ON customers(category_id);
 CREATE INDEX IF NOT EXISTS ix_account_movements_txdate ON account_movements(transaction_date, id);
 CREATE INDEX IF NOT EXISTS ix_account_movements_effective_date
   ON account_movements ((COALESCE(NULLIF(transaction_date, ''), substr(created_at, 1, 10))), id);

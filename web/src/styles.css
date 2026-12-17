@@ -3418,3 +3418,134 @@ h3 {
     flex-wrap: wrap;
   }
 }
+
+/* ------------------------------------------------- trade, voucher & balance polish */
+
+.btn {
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease,
+    transform 0.1s ease;
+}
+
+.btn:focus-visible,
+.icon-btn:focus-visible,
+.data-table th.sortable button:focus-visible {
+  outline: 2px solid #93a9e8;
+  outline-offset: 2px;
+}
+
+.btn:disabled,
+.icon-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+.btn-icon-danger {
+  color: var(--red);
+}
+
+.btn-icon-danger:hover {
+  background: var(--red-soft);
+  color: #9b2620;
+}
+
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.data-table th input[type="checkbox"],
+.data-table td input[type="checkbox"] {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.trade-lines-table td.qty-cell {
+  min-width: 112px;
+}
+
+.trade-lines-table input.qty-input {
+  min-width: 96px;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+
+.balance-panel {
+  padding-bottom: 16px;
+}
+
+.balance-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 12px;
+}
+
+.balance-card {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.balance-card span {
+  font-size: 10.5px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.balance-card strong {
+  font-size: 17px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.balance-card-final {
+  background: var(--primary-soft);
+  border-color: #c4d4f8;
+}
+
+.balance-card-final strong {
+  color: var(--primary-dark);
+}
+
+.customer-filter-summary {
+  justify-content: flex-end;
+}
+
+.customer-filter-summary strong {
+  font-size: 13px;
+}
+
+.customer-filter-summary span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.row-selected {
+  background: #f3f7ff;
+}
+
+@media (max-width: 720px) {
+  .row-actions {
+    justify-content: flex-start;
+  }
+  .customer-ledger-panel .panel-head {
+    flex-direction: column;
+  }
+}

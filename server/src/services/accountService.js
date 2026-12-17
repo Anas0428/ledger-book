@@ -1,6 +1,6 @@
 import { getDb, nowIso, todayIso, tx } from '../db/database.js';
 import { recordAudit } from '../core/audit.js';
-import { forbidden, notFound, unprocessable } from '../core/errors.js';
+import { forbidden, notFound, unprocessable, conflict } from '../core/errors.js';
 import { hasPermission } from '../core/permissions.js';
 import { fromMinor, toMinor } from '../core/money.js';
 import { isValidDate } from '../core/validation.js';
@@ -46,6 +46,9 @@ export async function insertAccountMovement({
   at = nowIso(),
   reversalOfId = null,
   status = 'posted',
+  voucherNo = null,
+  updatedAt = null,
+  updatedBy = null,
 }) {
   const db = getDb();
   const account = await db.prepare('SELECT id, code, title FROM accounts WHERE id = ?').get(Number(accountId));
@@ -55,8 +58,8 @@ export async function insertAccountMovement({
       `INSERT INTO account_movements
          (account_id, amount, direction, source, source_ref, note, user_id, created_at,
           transaction_date, status, reversal_of_id, source_type, source_id, posted_at,
-          account_code_snapshot, account_name_snapshot)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+          account_code_snapshot, account_name_snapshot, voucher_no, updated_at, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     )
     .get(
       account.id,
@@ -75,6 +78,9 @@ export async function insertAccountMovement({
       at,
       account.code,
       account.title,
+      voucherNo || null,
+      updatedAt || at,
+      updatedBy ?? userId ?? null,
     );
   return Number(inserted.id);
 }
@@ -148,6 +154,21 @@ export async function getAccount(id, user, params = {}) {
   };
 }
 
+export async function nextVoucherNo() {
+  const rows = await getDb()
+    .prepare(
+      `SELECT voucher_no FROM account_movements
+       WHERE voucher_no IS NOT NULL AND trim(voucher_no) <> ''`,
+    )
+    .all();
+  let max = 0;
+  for (const row of rows) {
+    const match = /^GV-(\d+)$/i.exec(String(row.voucher_no).trim());
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return `GV-${String(max + 1).padStart(6, '0')}`;
+}
+
 export async function addMovement(accountId, payload, user) {
   assertAccountWrite(user);
   const db = getDb();
@@ -171,6 +192,20 @@ export async function addMovement(accountId, payload, user) {
   const source = String(payload.source || 'manual').trim() || 'manual';
   const sourceType = String(payload.source_type || source).trim() || 'manual';
   const sourceRef = String(payload.source_ref || '').trim() || null;
+  let voucherNo = String(payload.voucher_no || '').trim() || null;
+  if (!voucherNo && source === 'manual' && sourceType === 'manual') {
+    voucherNo = await nextVoucherNo();
+  }
+  if (voucherNo) {
+    const duplicate = await db
+      .prepare('SELECT id FROM account_movements WHERE lower(trim(voucher_no)) = lower(trim(?))')
+      .get(voucherNo);
+    if (duplicate) {
+      throw conflict('A voucher with this serial number already exists.', {
+        voucher_no: 'Voucher serial number is already in use.',
+      });
+    }
+  }
   const at = nowIso();
   await tx(async () => {
     const movementId = await insertAccountMovement({
@@ -185,6 +220,7 @@ export async function addMovement(accountId, payload, user) {
       transactionDate,
       userId: user.id,
       at,
+      voucherNo,
     });
     await recordAudit({
       actor: user,
@@ -197,6 +233,7 @@ export async function addMovement(accountId, payload, user) {
         direction,
         source,
         source_ref: sourceRef,
+        voucher_no: voucherNo,
         transaction_date: transactionDate,
         note,
       },

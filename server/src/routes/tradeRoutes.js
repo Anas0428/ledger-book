@@ -3,6 +3,7 @@ import {
   listTrades,
   getTrade,
   createTrade,
+  updateTrade,
   cancelTrade,
   previewTradePdf,
 } from '../services/tradeService.js';
@@ -52,6 +53,14 @@ export function buildTradeRouter(docType) {
   router.get('/:id', async (req, res, next) => {
     try {
       res.json(await getTrade(docType, req.params.id, req.user));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put('/:id', async (req, res, next) => {
+    try {
+      res.json(await updateTrade(docType, req.params.id, req.body || {}, req.user));
     } catch (error) {
       next(error);
     }

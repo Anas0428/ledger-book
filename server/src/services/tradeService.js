@@ -7,6 +7,7 @@ import { isValidDate, cleanText } from '../core/validation.js';
 import { insertAccountMovement, ensureSystemAccount } from './accountService.js';
 import { insertStockMovement } from './masterService.js';
 import { saveSlip, cancelSlip, slipMetadata, renderSlipPdf } from './slipService.js';
+import { tradeBalances, previousPartyBalance } from './balanceService.js';
 
 const DOC = {
   sale: {
@@ -226,6 +227,7 @@ export async function listTrades(docType, params = {}, user) {
       party_first_name: undefined,
       party_last_name: undefined,
       can_cancel: row.status === 'finalized' && hasPermission(user, config.cancelPerm),
+      can_edit: hasPermission(user, config.writePerm),
     })),
     total,
     page,
@@ -279,12 +281,21 @@ export async function previewTradePdf(docType, payload = {}, user) {
     total,
     notes,
   };
+  const excludeId = Number(payload.id || payload.transaction_id) || null;
+  const previous = await previousPartyBalance(docType, partyId, documentDate, excludeId);
+  const currentBill = fromMinor(total, 'money');
+  const balances = {
+    previous_balance: previous,
+    current_bill: currentBill,
+    final_balance: Number((previous + currentBill).toFixed(2)),
+  };
   const buffer = await renderSlipPdf({
     docType,
     transaction,
     party,
     lines: storedLines,
     slipNo: `${config.prefix}-PREVIEW`,
+    balances,
   });
   return {
     buffer,
@@ -334,17 +345,20 @@ export async function getTrade(docType, id, user) {
       .all(docType, row.id),
   ]);
 
+  const balances = await tradeBalances(docType, row, row[config.partyFk]);
   return {
     transaction: mapTransaction(row),
     party: party ? { ...party, display_name: partyName(party) } : null,
     lines: lines.map((line) => mapLine(line, config)),
     slip: slipMetadata(slip),
+    balances,
     ledger_entries: ledger.map((entry) => ({
       ...entry,
       amount: fromMinor(entry.amount, 'money'),
     })),
     permissions: {
       write: hasPermission(user, config.writePerm),
+      edit: hasPermission(user, config.writePerm),
       cancel: hasPermission(user, config.cancelPerm),
       can_cancel: row.status === 'finalized' && hasPermission(user, config.cancelPerm),
     },
@@ -557,6 +571,283 @@ export async function createTrade(docType, payload = {}, user) {
 
   const record = await getTrade(docType, tradeId, user);
   return { ...record, slip_error: slipError };
+}
+
+export async function updateTrade(docType, id, payload = {}, user) {
+  const config = configFor(docType);
+  assertWrite(config, user);
+  const db = getDb();
+  const tradeId = Number(id);
+  const existing = await db.prepare(`SELECT * FROM ${config.table} WHERE id = ?`).get(tradeId);
+  if (!existing) throw notFound(`${config.title} not found`);
+  const oldLines = await db
+    .prepare(`SELECT * FROM ${config.linesTable} WHERE ${config.lineFk} = ? ORDER BY sort_order, id`)
+    .all(tradeId);
+  const errors = {};
+
+  const partyId = Number(payload.party_id ?? payload[config.partyFk] ?? existing[config.partyFk]);
+  if (!partyId) errors.party_id = 'Select a party.';
+  const party = partyId ? await db.prepare(`SELECT * FROM ${config.partyTable} WHERE id = ?`).get(partyId) : null;
+  if (partyId && !party) errors.party_id = 'The selected party does not exist.';
+  if (party && party.active === 0 && partyId !== Number(existing[config.partyFk])) {
+    errors.party_id = 'The selected party is archived.';
+  }
+
+  let documentDate = String(payload.document_date || payload.date || existing.document_date || todayIso()).slice(0, 10);
+  if (!isValidDate(documentDate)) {
+    errors.document_date = 'Enter a valid document date.';
+    documentDate = String(existing.document_date || todayIso()).slice(0, 10);
+  }
+  const notes = payload.notes !== undefined ? cleanText(payload.notes) : existing.notes;
+  const taxTotal =
+    payload.tax_total !== undefined || payload.tax !== undefined
+      ? money(payload.tax_total ?? payload.tax, 'tax_total', errors) || 0
+      : Number(existing.tax_total || 0);
+  const additionalCharges =
+    payload.additional_charges !== undefined
+      ? money(payload.additional_charges, 'additional_charges', errors) || 0
+      : Number(existing.additional_charges || 0);
+
+  let lines = [];
+  try {
+    const rawLines =
+      payload.lines !== undefined
+        ? payload.lines
+        : oldLines.map((line) => ({
+            item_id: line.item_id,
+            description: line.description,
+            unit: line.unit,
+            qty: fromMinor(line.qty, 'qty'),
+            [config.priceColumn]: fromMinor(line[config.priceColumn], 'money'),
+            discount: fromMinor(line.discount, 'money'),
+          }));
+    lines = parseLines(config, rawLines, errors);
+  } catch (error) {
+    if (Object.keys(errors).length) throw unprocessable('Please correct the highlighted fields.', errors);
+    throw error;
+  }
+  if (Object.keys(errors).length) {
+    throw unprocessable('Please correct the highlighted fields.', errors);
+  }
+
+  const itemIds = [...new Set(lines.map((l) => l.item_id))];
+  const items = await db
+    .prepare(
+      `SELECT i.*, m.abbreviation AS measure_abbreviation, m.title AS measure_title
+       FROM items i LEFT JOIN measures m ON m.id = i.measure_id
+       WHERE i.id IN (${itemIds.map(() => '?').join(',')})`,
+    )
+    .all(...itemIds);
+  const itemMap = new Map(items.map((item) => [Number(item.id), item]));
+  const oldItemIds = new Set(oldLines.map((line) => Number(line.item_id)));
+  for (const [index, line] of lines.entries()) {
+    const item = itemMap.get(line.item_id);
+    if (!item) {
+      throw unprocessable('Please correct the highlighted line items.', {
+        [`lines.${index}.item_id`]: 'The selected item does not exist.',
+      });
+    }
+    if (item.active === 0 && !oldItemIds.has(line.item_id)) {
+      throw unprocessable('Please correct the highlighted line items.', {
+        [`lines.${index}.item_id`]: 'The selected item is archived.',
+      });
+    }
+    if (!line.description) line.description = item.title;
+    if (!line.unit) line.unit = item.measure_abbreviation || null;
+  }
+
+  const subtotal = lines.reduce((sum, line) => sum + line.gross, 0);
+  const discountTotal = lines.reduce((sum, line) => sum + line.discount, 0);
+  const total = subtotal - discountTotal + taxTotal + additionalCharges;
+  const at = nowIso();
+  const number = existing.number;
+
+  await tx(async () => {
+    if (existing.status === 'finalized') {
+      for (const line of oldLines) {
+        await insertStockMovement({
+          itemId: line.item_id,
+          qtyChange: -config.stockSign * line.qty,
+          source: `${docType}_edit`,
+          sourceRef: number,
+          reason: `Edit reversal for ${config.title.toLowerCase()} ${number}`,
+          userId: user.id,
+          at,
+        });
+      }
+      const posted = await db
+        .prepare(
+          `SELECT m.* FROM account_movements m
+           WHERE m.source_type = ? AND m.source_id = ? AND m.status = 'posted'
+             AND m.reversal_of_id IS NULL
+           ORDER BY m.id`,
+        )
+        .all(docType, tradeId);
+      for (const entry of posted) {
+        await db.prepare("UPDATE account_movements SET status = 'reversed' WHERE id = ?").run(entry.id);
+        await insertAccountMovement({
+          accountId: entry.account_id,
+          amountMinor: entry.amount,
+          direction: entry.direction === 'debit' ? 'credit' : 'debit',
+          source: `${docType}_edit`,
+          sourceType: docType,
+          sourceId: tradeId,
+          sourceRef: number,
+          note: `Edit adjustment for ${config.title.toLowerCase()} ${number}`,
+          transactionDate: entry.transaction_date || String(existing.document_date || '').slice(0, 10),
+          userId: user.id,
+          at,
+          reversalOfId: entry.id,
+        });
+      }
+    }
+
+    await db
+      .prepare(
+        `UPDATE ${config.table}
+         SET document_date = ?, ${config.partyFk} = ?, subtotal = ?, discount_total = ?, tax_total = ?,
+             additional_charges = ?, total = ?, notes = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        documentDate,
+        partyId,
+        subtotal,
+        discountTotal,
+        taxTotal,
+        additionalCharges,
+        total,
+        notes,
+        at,
+        tradeId,
+      );
+
+    await db.prepare(`DELETE FROM ${config.linesTable} WHERE ${config.lineFk} = ?`).run(tradeId);
+    for (const line of lines) {
+      await db
+        .prepare(
+          `INSERT INTO ${config.linesTable}
+             (${config.lineFk}, item_id, description, unit, qty, ${config.priceColumn}, discount, line_total, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          tradeId,
+          line.item_id,
+          line.description,
+          line.unit,
+          line.qty,
+          line.price,
+          line.discount,
+          line.line_total,
+          line.sort_order,
+        );
+      if (existing.status === 'finalized') {
+        await insertStockMovement({
+          itemId: line.item_id,
+          qtyChange: config.stockSign * line.qty,
+          source: docType,
+          sourceRef: number,
+          reason: `${config.title} ${number} (edited)`,
+          userId: user.id,
+          at,
+        });
+      }
+    }
+
+    if (existing.status === 'finalized') {
+      const debitAccount = await ensureSystemAccount(
+        config.debitAccount,
+        docType === 'sale' ? 'Accounts Receivable' : 'Inventory',
+        'Asset',
+      );
+      const creditAccount = await ensureSystemAccount(
+        config.creditAccount,
+        docType === 'sale' ? 'Sales' : 'Accounts Payable',
+        docType === 'sale' ? 'Income' : 'Liability',
+      );
+      const narration = `${config.title} ${number} - ${partyName(party)} (edited)`;
+      await insertAccountMovement({
+        accountId: debitAccount.id,
+        amountMinor: total,
+        direction: 'debit',
+        source: docType,
+        sourceType: docType,
+        sourceId: tradeId,
+        sourceRef: number,
+        note: narration,
+        transactionDate: documentDate,
+        userId: user.id,
+        at,
+      });
+      await insertAccountMovement({
+        accountId: creditAccount.id,
+        amountMinor: total,
+        direction: 'credit',
+        source: docType,
+        sourceType: docType,
+        sourceId: tradeId,
+        sourceRef: number,
+        note: narration,
+        transactionDate: documentDate,
+        userId: user.id,
+        at,
+      });
+    }
+
+    await recordAudit({
+      actor: user,
+      entity: config.table,
+      recordId: tradeId,
+      action: 'update',
+      before: {
+        id: tradeId,
+        number,
+        document_date: existing.document_date,
+        party_id: existing[config.partyFk],
+        subtotal: fromMinor(existing.subtotal, 'money'),
+        discount_total: fromMinor(existing.discount_total, 'money'),
+        tax_total: fromMinor(existing.tax_total, 'money'),
+        additional_charges: fromMinor(existing.additional_charges, 'money'),
+        total: fromMinor(existing.total, 'money'),
+        notes: existing.notes,
+        lines: oldLines.length,
+      },
+      after: {
+        id: tradeId,
+        number,
+        document_date: documentDate,
+        party_id: partyId,
+        party_name: partyName(party),
+        subtotal: fromMinor(subtotal, 'money'),
+        discount_total: fromMinor(discountTotal, 'money'),
+        tax_total: fromMinor(taxTotal, 'money'),
+        additional_charges: fromMinor(additionalCharges, 'money'),
+        total: fromMinor(total, 'money'),
+        notes,
+        lines: lines.length,
+      },
+      reason: cleanText(payload.reason) || 'Transaction edited',
+    });
+  });
+
+  let slip = null;
+  let slipError = null;
+  const existingSlip = await db
+    .prepare('SELECT id FROM slips WHERE doc_type = ? AND transaction_id = ?')
+    .get(docType, tradeId);
+  if (existingSlip) {
+    try {
+      slip = await saveSlip(docType, tradeId, user, {
+        regenerate: true,
+        reason: cleanText(payload.reason) || 'Transaction edited',
+      });
+    } catch (error) {
+      slipError = error?.message || 'Slip PDF regeneration failed.';
+    }
+  }
+
+  const record = await getTrade(docType, tradeId, user);
+  return { ...record, slip, slip_error: slipError };
 }
 
 export async function cancelTrade(docType, id, payload = {}, user) {

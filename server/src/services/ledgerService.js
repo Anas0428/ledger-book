@@ -76,7 +76,8 @@ function parseFilters(params) {
   const q = String(params.q || '').trim();
   const status = params.status && ['posted', 'draft', 'reversed'].includes(params.status) ? params.status : null;
   const sourceType = params.source_type ? String(params.source_type).trim() : null;
-  return { from, to, q, status, sourceType };
+  const voucherNo = String(params.voucher_no || '').trim() || null;
+  return { from, to, q, status, sourceType, voucherNo };
 }
 
 function buildWhere(accounts, filters) {
@@ -105,15 +106,20 @@ function buildWhere(accounts, filters) {
     where.push("(COALESCE(NULLIF(m.source_type, ''), m.source) = ? OR m.source = ?)");
     args.push(filters.sourceType, filters.sourceType);
   }
+  if (filters.voucherNo) {
+    where.push("lower(trim(COALESCE(m.voucher_no, ''))) = lower(trim(?))");
+    args.push(filters.voucherNo);
+  }
   if (filters.q) {
     const like = `%${filters.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
     where.push(
       `(COALESCE(NULLIF(m.account_code_snapshot, ''), a.code, '') LIKE ? ESCAPE '\\'
         OR COALESCE(NULLIF(m.account_name_snapshot, ''), a.title, '') LIKE ? ESCAPE '\\'
         OR COALESCE(m.note, '') LIKE ? ESCAPE '\\'
-        OR COALESCE(m.source_ref, '') LIKE ? ESCAPE '\\')`,
+        OR COALESCE(m.source_ref, '') LIKE ? ESCAPE '\\'
+        OR COALESCE(m.voucher_no, '') LIKE ? ESCAPE '\\')`,
     );
-    args.push(like, like, like, like);
+    args.push(like, like, like, like, like);
   }
   return { where, args };
 }
@@ -128,6 +134,8 @@ function sortExpression(sort) {
       return "lower(COALESCE(m.note, ''))";
     case 'reference':
       return "lower(COALESCE(m.source_ref, ''))";
+    case 'voucher_no':
+      return "lower(COALESCE(m.voucher_no, ''))";
     case 'debit':
       return "CASE WHEN m.direction = 'debit' THEN m.amount ELSE 0 END";
     case 'credit':
@@ -158,6 +166,7 @@ function decorateEntry(row) {
     account_name: accountName,
     narration: row.note || '',
     reference: row.source_ref || '',
+    voucher_no: row.voucher_no || '',
     debit: fromMinor(debitMinor, 'money'),
     credit: fromMinor(creditMinor, 'money'),
     debit_minor: debitMinor,
@@ -169,8 +178,10 @@ function decorateEntry(row) {
     source_route: sourceRoute(sourceType, row.source_id),
     posted_at: row.posted_at || row.created_at,
     created_at: row.created_at,
+    updated_at: row.updated_at || null,
     user_id: row.user_id,
     user_name: row.user_name || null,
+    updated_by: row.updated_by ?? null,
     reversal_of_id: row.reversal_of_id ?? null,
   };
 }
@@ -328,6 +339,7 @@ async function queryEntries(params, { paginate = true } = {}) {
     'account_name',
     'narration',
     'reference',
+    'voucher_no',
     'debit',
     'credit',
     'amount',
@@ -400,6 +412,7 @@ async function queryEntries(params, { paginate = true } = {}) {
       from: filters.from,
       to: filters.to,
       q: filters.q || null,
+      voucher_no: filters.voucherNo,
       status: filters.status,
       source_type: filters.sourceType,
     },
@@ -440,6 +453,7 @@ export async function exportLedger(params, user, format = 'csv') {
       'Reference',
       'Debit',
       'Credit',
+      'Voucher No',
       'Status',
       'Source',
       'Posted At',
@@ -456,6 +470,7 @@ export async function exportLedger(params, user, format = 'csv') {
           row.reference,
           row.debit ? Number(row.debit).toFixed(2) : '',
           row.credit ? Number(row.credit).toFixed(2) : '',
+          row.voucher_no || '',
           row.status,
           row.source_type || row.source || '',
           row.posted_at || '',
@@ -488,51 +503,53 @@ function amountText(value) {
 }
 
 function buildLedgerPdf(rows, result, currency) {
-  return new Promise(async (resolve, reject) => {
-    try {
-      const db = getDb();
-      const company = await db.prepare('SELECT * FROM company_profile WHERE id = 1').get();
-      const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 30, bufferPages: true });
-      const chunks = [];
-      doc.on('data', (c) => chunks.push(c));
-      doc.on('end', () => resolve(Buffer.concat(chunks)));
-      doc.on('error', reject);
+  return (async () => {
+    const db = getDb();
+    const company = await db.prepare('SELECT * FROM company_profile WHERE id = 1').get();
+    const PAGE_WIDTH = 841.89;
+    const MARGIN = 30;
+    const pageWidth = PAGE_WIDTH - MARGIN * 2;
+    const startX = MARGIN;
+    const columns = [
+      { key: 'transaction_date', label: 'Date', width: 58, align: 'left' },
+      { key: 'account_code', label: 'Code', width: 55, align: 'left' },
+      { key: 'account_name', label: 'Account', width: 125, align: 'left' },
+      { key: 'narration', label: 'Narration', width: 0, align: 'left' },
+      { key: 'reference', label: 'Reference', width: 80, align: 'left' },
+      { key: 'debit', label: 'Debit', width: 72, align: 'right' },
+      { key: 'credit', label: 'Credit', width: 72, align: 'right' },
+    ];
+    const fixed = columns.reduce((sum, c) => sum + c.width, 0);
+    columns[3].width = Math.max(140, pageWidth - fixed);
+    const tableWidth = columns.reduce((sum, c) => sum + c.width, 0);
+    const colX = [];
+    let cursor = startX;
+    for (const col of columns) {
+      colX.push(cursor);
+      cursor += col.width;
+    }
 
-      const startX = 30;
-      const pageWidth = doc.page.width - 60;
-      const columns = [
-        { key: 'transaction_date', label: 'Date', width: 58, align: 'left' },
-        { key: 'account_code', label: 'Code', width: 55, align: 'left' },
-        { key: 'account_name', label: 'Account', width: 125, align: 'left' },
-        { key: 'narration', label: 'Narration', width: 0, align: 'left' },
-        { key: 'reference', label: 'Reference', width: 80, align: 'left' },
-        { key: 'debit', label: 'Debit', width: 72, align: 'right' },
-        { key: 'credit', label: 'Credit', width: 72, align: 'right' },
-      ];
-      const fixed = columns.reduce((sum, c) => sum + c.width, 0);
-      columns[3].width = Math.max(140, pageWidth - fixed);
-      const tableWidth = columns.reduce((sum, c) => sum + c.width, 0);
-      const colX = [];
-      let cursor = startX;
-      for (const col of columns) {
-        colX.push(cursor);
-        cursor += col.width;
-      }
-
+    function drawLedger(doc, { singlePage, pageHeight }) {
+      let y = MARGIN;
       const drawTitle = (continued = false) => {
+        let titleY = MARGIN;
         if (!continued) {
           doc.font('Helvetica-Bold').fontSize(15).fillColor('#111827');
-          doc.text(company?.name || 'Ledger Book', startX, 30, { width: pageWidth });
+          doc.text(company?.name || 'Ledger Book', startX, titleY, { width: pageWidth });
+          titleY = doc.y + 2;
           doc.font('Helvetica-Bold').fontSize(11).fillColor('#374151');
-          doc.text('General Ledger', startX, doc.y + 2, { width: pageWidth });
+          doc.text('General Ledger', startX, titleY, { width: pageWidth });
+          titleY = doc.y + 2;
         } else {
           doc.font('Helvetica-Bold').fontSize(10).fillColor('#374151');
-          doc.text('General Ledger (continued)', startX, 30, { width: pageWidth });
+          doc.text('General Ledger (continued)', startX, titleY, { width: pageWidth });
+          titleY = doc.y + 2;
         }
         const f = result.filters || {};
         const scopeParts = [];
         if (f.from || f.to) scopeParts.push(`${f.from || 'start'} to ${f.to || 'today'}`);
         if (f.status) scopeParts.push(`status: ${f.status}`);
+        if (f.voucher_no) scopeParts.push(`voucher: ${f.voucher_no}`);
         if (result.account_summaries?.length === 1) {
           const a = result.account_summaries[0];
           scopeParts.push(`account: ${a.code ? `${a.code} - ` : ''}${a.title}`);
@@ -540,27 +557,27 @@ function buildLedgerPdf(rows, result, currency) {
           scopeParts.push(`${result.account_summaries.length} account(s) selected`);
         }
         doc.font('Helvetica').fontSize(8).fillColor('#6b7280');
-        doc.text(scopeParts.join(' | ') || 'All accounts and dates', startX, doc.y + 2, { width: pageWidth });
+        doc.text(scopeParts.join(' | ') || 'All accounts and dates', startX, titleY, { width: pageWidth });
         return doc.y + 8;
       };
 
-      const drawHeaderRow = (y) => {
-        doc.rect(startX, y, tableWidth, 20).fill('#1f2937');
+      const drawHeaderRow = (headerY) => {
+        doc.rect(startX, headerY, tableWidth, 20).fill('#1f2937');
         doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
         columns.forEach((col, i) => {
-          doc.text(col.label, colX[i] + 4, y + 6, {
+          doc.text(col.label, colX[i] + 4, headerY + 6, {
             width: col.width - 8,
             align: col.align,
             lineBreak: false,
             ellipsis: true,
           });
         });
-        return y + 20;
+        return headerY + 20;
       };
 
-      let y = drawTitle();
+      y = drawTitle(false);
       y = drawHeaderRow(y);
-      const bottomLimit = doc.page.height - 48;
+      const bottomLimit = pageHeight - 46;
 
       rows.forEach((row, index) => {
         const values = {
@@ -577,7 +594,7 @@ function buildLedgerPdf(rows, result, currency) {
           doc.heightOfString(String(values[col.key] ?? ''), { width: col.width - 8 }),
         );
         const rowHeight = Math.max(14, ...heights) + 5;
-        if (y + rowHeight > bottomLimit) {
+        if (!singlePage && y + rowHeight > bottomLimit) {
           doc.addPage();
           y = drawTitle(true);
           y = drawHeaderRow(y);
@@ -604,9 +621,9 @@ function buildLedgerPdf(rows, result, currency) {
         y += 26;
       }
 
-      if (y + 56 > bottomLimit) {
+      if (!singlePage && y + 70 > bottomLimit) {
         doc.addPage();
-        y = 30;
+        y = drawTitle(true);
       }
       y += 8;
       doc.moveTo(startX, y).lineTo(startX + tableWidth, y).lineWidth(0.8).strokeColor('#9ca3af').stroke();
@@ -623,28 +640,444 @@ function buildLedgerPdf(rows, result, currency) {
         doc.text(`${currency} ${amountText(value)}`, startX + 140, y, { width: 120, align: 'right' });
         y += 13;
       }
-
-      const range = doc.bufferedPageRange();
-      for (let i = 0; i < range.count; i += 1) {
-        doc.switchToPage(range.start + i);
-        doc.font('Helvetica').fontSize(7).fillColor('#6b7280');
-        doc.text(
-          `Generated ${new Date().toLocaleString('en-PK')} - ${rows.length} entries`,
-          startX,
-          doc.page.height - 24,
-          { width: pageWidth - 60, lineBreak: false },
-        );
-        doc.text(`Page ${i + 1} of ${range.count}`, doc.page.width - 30 - 60, doc.page.height - 24, {
-          width: 60,
-          align: 'right',
-          lineBreak: false,
-        });
-      }
-      doc.end();
-    } catch (error) {
-      reject(error);
+      return y;
     }
-  });
+
+    const scratch = new PDFDocument({ size: [PAGE_WIDTH, 14000], margin: 0, autoFirstPage: true });
+    const measuredEnd = drawLedger(scratch, { singlePage: true, pageHeight: 14000 });
+    scratch.end();
+    const neededHeight = Math.ceil(measuredEnd + 40);
+    const singlePage = neededHeight <= 14000;
+    const pageHeight = singlePage ? Math.max(240, neededHeight) : 595.28;
+
+    return new Promise((resolve, reject) => {
+      const doc = new PDFDocument({
+        size: [PAGE_WIDTH, pageHeight],
+        margin: 0,
+        bufferPages: true,
+        info: {
+          Title: 'General Ledger',
+          Author: company?.name || 'Ledger Book',
+          Creator: 'Ledger Book',
+        },
+      });
+      const chunks = [];
+      doc.on('data', (c) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+      try {
+        drawLedger(doc, { singlePage, pageHeight });
+        const range = doc.bufferedPageRange();
+        for (let i = 0; i < range.count; i += 1) {
+          doc.switchToPage(range.start + i);
+          doc.font('Helvetica').fontSize(7).fillColor('#6b7280');
+          doc.text(
+            `Generated ${new Date().toLocaleString('en-PK')} - ${rows.length} entries`,
+            startX,
+            doc.page.height - 24,
+            { width: pageWidth - 60, lineBreak: false },
+          );
+          doc.text(`Page ${i + 1} of ${range.count}`, doc.page.width - 30 - 60, doc.page.height - 24, {
+            width: 60,
+            align: 'right',
+            lineBreak: false,
+          });
+        }
+        doc.end();
+      } catch (error) {
+        reject(error);
+      }
+    });
+  })();
+}
+
+export async function listLedgerCustomers(params = {}, user) {
+  assertLedgerRead(user);
+  const db = getDb();
+  const cityId = Number(params.city_id) || null;
+  const categoryId = Number(params.category_id) || null;
+  const where = ['c.active = 1'];
+  const args = [];
+  if (cityId) {
+    where.push('c.city_id = ?');
+    args.push(cityId);
+  }
+  if (categoryId) {
+    where.push('c.category_id = ?');
+    args.push(categoryId);
+  }
+  const rows = (
+    await db
+      .prepare(
+        `SELECT c.id, c.first_name, c.last_name, c.account_title, c.manual_code, c.mobile,
+                c.city_id, lc.title AS city_name, c.category_id, cat.title AS category_name,
+                COALESCE((SELECT SUM(s.total) FROM sales_transactions s
+                          WHERE s.customer_id = c.id AND s.status = 'finalized'), 0) AS balance_minor,
+                (SELECT COUNT(*) FROM sales_transactions s WHERE s.customer_id = c.id) AS bill_count
+         FROM customers c
+         LEFT JOIN locations lc ON lc.id = c.city_id
+         LEFT JOIN categories cat ON cat.id = c.category_id
+         WHERE ${where.join(' AND ')}
+         ORDER BY lower(COALESCE(NULLIF(trim(c.account_title), ''), trim(c.first_name || ' ' || COALESCE(c.last_name, '')))), c.id`,
+      )
+      .all(...args)
+  ).map((row) => ({
+    id: row.id,
+    display_name:
+      row.account_title && String(row.account_title).trim()
+        ? String(row.account_title).trim()
+        : [row.first_name, row.last_name].filter(Boolean).join(' ').trim(),
+    manual_code: row.manual_code || '',
+    mobile: row.mobile || '',
+    city_id: row.city_id ?? null,
+    city_name: row.city_name || '',
+    category_id: row.category_id ?? null,
+    category_name: row.category_name || '',
+    balance: fromMinor(row.balance_minor, 'money'),
+    bill_count: Number(row.bill_count || 0),
+  }));
+
+  const cities = await db
+    .prepare("SELECT id, title FROM locations WHERE kind = 'city' AND active = 1 ORDER BY lower(title)")
+    .all();
+  let categories;
+  if (cityId) {
+    categories = await db
+      .prepare(
+        `SELECT cat.id, cat.title
+         FROM categories cat
+         WHERE EXISTS (
+           SELECT 1 FROM customers c
+           WHERE c.category_id = cat.id AND c.active = 1 AND c.city_id = ?
+         )
+         ORDER BY lower(cat.title)`,
+      )
+      .all(cityId);
+  } else {
+    categories = await db
+      .prepare('SELECT id, title FROM categories WHERE active = 1 ORDER BY lower(title)')
+      .all();
+  }
+  return {
+    rows,
+    cities,
+    categories,
+    filters: { city_id: cityId, category_id: categoryId },
+  };
+}
+
+function parseIdList(value) {
+  if (!value) return [];
+  const raw = Array.isArray(value) ? value : String(value).split(',');
+  return [...new Set(raw.map((item) => Number(String(item).trim())).filter((n) => Number.isFinite(n) && n > 0))];
+}
+
+export async function exportCustomerLedgers(params = {}, user, format = 'pdf') {
+  assertLedgerExport(user);
+  const data = await listLedgerCustomers(params, user);
+  const requestedIds = parseIdList(params.customer_ids ?? params.ids);
+  let customers = data.rows;
+  if (requestedIds.length) {
+    const wanted = new Set(requestedIds);
+    customers = customers.filter((customer) => wanted.has(Number(customer.id)));
+  }
+  if (!customers.length) {
+    throw unprocessable('Select at least one customer to export.');
+  }
+  const db = getDb();
+  const ids = customers.map((customer) => Number(customer.id));
+  const sales = await db
+    .prepare(
+      `SELECT id, customer_id, number, document_date, total, status
+       FROM sales_transactions
+       WHERE customer_id IN (${ids.map(() => '?').join(', ')})
+       ORDER BY customer_id, document_date, id`,
+    )
+    .all(...ids);
+  const byCustomer = new Map();
+  for (const customer of customers) {
+    byCustomer.set(Number(customer.id), { ...customer, bills: [], closing: 0 });
+  }
+  for (const sale of sales) {
+    const entry = byCustomer.get(Number(sale.customer_id));
+    if (!entry || sale.status !== 'finalized') continue;
+    const previous = entry.closing;
+    const current = fromMinor(sale.total, 'money');
+    const final = Number((previous + current).toFixed(2));
+    entry.bills.push({
+      id: sale.id,
+      number: sale.number,
+      document_date: sale.document_date,
+      status: sale.status,
+      previous_balance: previous,
+      current_bill: current,
+      final_balance: final,
+    });
+    entry.closing = final;
+  }
+  const sections = customers.map((customer) => byCustomer.get(Number(customer.id)));
+  const company = await db.prepare('SELECT * FROM company_profile WHERE id = 1').get();
+  const currency = company?.currency || 'PKR';
+
+  if (format === 'csv') {
+    const headers = [
+      'Customer',
+      'Code',
+      'City',
+      'Category',
+      'Date',
+      'Bill No',
+      'Previous Balance',
+      'Current Bill',
+      'Final Balance',
+      'Status',
+    ];
+    const lines = [headers.map(csvEscape).join(',')];
+    let count = 0;
+    for (const section of sections) {
+      if (!section.bills.length) {
+        lines.push(
+          [section.display_name, section.manual_code, section.city_name, section.category_name, '', '', '', '', section.closing.toFixed(2), '']
+            .map(csvEscape)
+            .join(','),
+        );
+        continue;
+      }
+      for (const bill of section.bills) {
+        count += 1;
+        lines.push(
+          [
+            section.display_name,
+            section.manual_code,
+            section.city_name,
+            section.category_name,
+            bill.document_date,
+            bill.number,
+            bill.previous_balance.toFixed(2),
+            bill.current_bill.toFixed(2),
+            bill.final_balance.toFixed(2),
+            bill.status,
+          ]
+            .map(csvEscape)
+            .join(','),
+        );
+      }
+    }
+    return {
+      buffer: Buffer.from(`\uFEFF${lines.join('\r\n')}\r\n`, 'utf8'),
+      filename: 'customer-ledgers.csv',
+      contentType: 'text/csv; charset=utf-8',
+      count,
+    };
+  }
+  if (format !== 'pdf') throw unprocessable('Export format must be csv or pdf.');
+  const pdf = await buildCustomerLedgerPdf(sections, { currency, company, filters: data.filters });
+  return {
+    buffer: pdf,
+    filename: 'customer-ledgers.pdf',
+    contentType: 'application/pdf',
+    count: sections.length,
+  };
+}
+
+function buildCustomerLedgerPdf(sections, { currency, company, filters }) {
+  return (async () => {
+    const PAGE_WIDTH = 595.28;
+    const A4_HEIGHT = 841.89;
+    const MARGIN = 36;
+    const pageWidth = PAGE_WIDTH - MARGIN * 2;
+    const startX = MARGIN;
+    const columns = [
+      { key: 'document_date', label: 'Date', width: 60, align: 'left' },
+      { key: 'number', label: 'Bill No', width: 80, align: 'left' },
+      { key: 'previous_balance', label: 'Previous Balance', width: 105, align: 'right' },
+      { key: 'current_bill', label: 'Current Bill', width: 100, align: 'right' },
+      { key: 'final_balance', label: 'Final Balance', width: 103, align: 'right' },
+      { key: 'status', label: 'Status', width: 75, align: 'left' },
+    ];
+    const tableWidth = columns.reduce((sum, col) => sum + col.width, 0);
+    const colX = [];
+    let cursor = startX;
+    for (const col of columns) {
+      colX.push(cursor);
+      cursor += col.width;
+    }
+
+    function drawLedgers(doc, { singlePage, pageHeight }) {
+      let y = MARGIN;
+      const drawTitle = (continued = false) => {
+        let titleY = MARGIN;
+        if (!continued) {
+          doc.font('Helvetica-Bold').fontSize(16).fillColor('#111827');
+          doc.text(company?.name || 'Ledger Book', startX, titleY, { width: pageWidth });
+          titleY = doc.y + 2;
+          doc.font('Helvetica-Bold').fontSize(12).fillColor('#374151');
+          doc.text('Customer Ledger', startX, titleY, { width: pageWidth });
+          titleY = doc.y + 3;
+          const scope = [];
+          if (filters.city_id) scope.push('City filter applied');
+          if (filters.category_id) scope.push('Category filter applied');
+          scope.push(`${sections.length} customer(s)`);
+          doc.font('Helvetica').fontSize(8).fillColor('#6b7280');
+          doc.text(scope.join(' | '), startX, titleY, { width: pageWidth });
+          titleY = doc.y + 10;
+        } else {
+          doc.font('Helvetica-Bold').fontSize(10).fillColor('#374151');
+          doc.text('Customer Ledger (continued)', startX, titleY, { width: pageWidth });
+          titleY = doc.y + 10;
+        }
+        return titleY;
+      };
+
+      const drawTableHeader = (headerY) => {
+        doc.rect(startX, headerY, tableWidth, 18).fill('#1f2937');
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#ffffff');
+        columns.forEach((col, i) => {
+          doc.text(col.label, colX[i] + 4, headerY + 5, {
+            width: col.width - 8,
+            align: col.align,
+            lineBreak: false,
+            ellipsis: true,
+          });
+        });
+        return headerY + 18;
+      };
+
+      y = drawTitle(false);
+      const bottomLimit = pageHeight - 46;
+
+      sections.forEach((section, sectionIndex) => {
+        if (!singlePage && y + 78 > bottomLimit) {
+          doc.addPage();
+          y = drawTitle(true);
+        }
+        if (sectionIndex > 0) y += 8;
+        doc.font('Helvetica-Bold').fontSize(11).fillColor('#111827');
+        doc.text(section.display_name || 'Customer', startX, y, { width: pageWidth - 150 });
+        y = doc.y + 1;
+        const meta = [
+          section.manual_code ? `Code: ${section.manual_code}` : null,
+          section.city_name ? `City: ${section.city_name}` : null,
+          section.category_name ? `Category: ${section.category_name}` : null,
+        ].filter(Boolean);
+        doc.font('Helvetica').fontSize(8).fillColor('#6b7280');
+        doc.text(meta.join(' | ') || 'No city/category assigned', startX, y, { width: pageWidth - 160 });
+        y = doc.y + 5;
+        doc.font('Helvetica-Bold').fontSize(9).fillColor('#111827');
+        doc.text(`Outstanding: ${currency} ${amountText(section.closing)}`, startX + pageWidth - 170, y - 22, {
+          width: 170,
+          align: 'right',
+        });
+        y = drawTableHeader(y);
+
+        if (!section.bills.length) {
+          doc.font('Helvetica').fontSize(8.5).fillColor('#6b7280');
+          doc.text('No finalized bills for this customer.', startX + 4, y + 7, { width: pageWidth - 8 });
+          y += 24;
+        } else {
+          section.bills.forEach((bill, index) => {
+            const values = {
+              document_date: bill.document_date || '',
+              number: bill.number || '',
+              previous_balance: amountText(bill.previous_balance),
+              current_bill: amountText(bill.current_bill),
+              final_balance: amountText(bill.final_balance),
+              status: bill.status || '',
+            };
+            doc.font('Helvetica').fontSize(8);
+            const heights = columns.map((col) =>
+              doc.heightOfString(String(values[col.key] ?? ''), { width: col.width - 8 }),
+            );
+            const rowHeight = Math.max(14, ...heights) + 4;
+            if (!singlePage && y + rowHeight > bottomLimit) {
+              doc.addPage();
+              y = drawTitle(true);
+              y = drawTableHeader(y);
+            }
+            if (index % 2 === 0) doc.rect(startX, y, tableWidth, rowHeight).fill('#f3f4f6');
+            columns.forEach((col, i) => {
+              doc.font('Helvetica').fontSize(8).fillColor('#111827');
+              doc.text(String(values[col.key] ?? ''), colX[i] + 4, y + 3, {
+                width: col.width - 8,
+                align: col.align,
+              });
+            });
+            doc
+              .moveTo(startX, y + rowHeight)
+              .lineTo(startX + tableWidth, y + rowHeight)
+              .lineWidth(0.4)
+              .strokeColor('#e5e7eb')
+              .stroke();
+            y += rowHeight;
+          });
+        }
+        y += 8;
+      });
+
+      if (!singlePage && y + 60 > bottomLimit) {
+        doc.addPage();
+        y = drawTitle(true);
+      }
+      const totalOutstanding = sections.reduce((sum, section) => sum + Number(section.closing || 0), 0);
+      y += 6;
+      doc.moveTo(startX, y).lineTo(startX + tableWidth, y).lineWidth(0.8).strokeColor('#9ca3af').stroke();
+      y += 6;
+      doc.font('Helvetica-Bold').fontSize(9).fillColor('#374151');
+      doc.text('Customers', startX, y, { width: 140 });
+      doc.text(String(sections.length), startX + 140, y, { width: 100, align: 'right' });
+      y += 14;
+      doc.text('Total outstanding', startX, y, { width: 140 });
+      doc.text(`${currency} ${amountText(totalOutstanding)}`, startX + 140, y, { width: 140, align: 'right' });
+      y += 14;
+      return y;
+    }
+
+    const scratch = new PDFDocument({ size: [PAGE_WIDTH, 14000], margin: 0, autoFirstPage: true });
+    const measuredEnd = drawLedgers(scratch, { singlePage: true, pageHeight: 14000 });
+    scratch.end();
+    const neededHeight = Math.ceil(measuredEnd + 42);
+    const singlePage = neededHeight <= 14000;
+    const pageHeight = singlePage ? Math.max(240, neededHeight) : A4_HEIGHT;
+
+    return new Promise((resolve, reject) => {
+      const doc = new PDFDocument({
+        size: [PAGE_WIDTH, pageHeight],
+        margin: 0,
+        bufferPages: true,
+        info: {
+          Title: 'Customer Ledger',
+          Author: company?.name || 'Ledger Book',
+          Creator: 'Ledger Book',
+        },
+      });
+      const chunks = [];
+      doc.on('data', (c) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+      try {
+        drawLedgers(doc, { singlePage, pageHeight });
+        const range = doc.bufferedPageRange();
+        for (let i = 0; i < range.count; i += 1) {
+          doc.switchToPage(range.start + i);
+          doc.font('Helvetica').fontSize(7).fillColor('#6b7280');
+          doc.text(
+            `Generated ${new Date().toLocaleString('en-PK')} - ${sections.length} customer(s)`,
+            startX,
+            doc.page.height - 24,
+            { width: pageWidth - 60, lineBreak: false },
+          );
+          doc.text(`Page ${i + 1} of ${range.count}`, doc.page.width - 30 - 60, doc.page.height - 24, {
+            width: 60,
+            align: 'right',
+            lineBreak: false,
+          });
+        }
+        doc.end();
+      } catch (error) {
+        reject(error);
+      }
+    });
+  })();
 }
 
 export async function reverseLedgerEntry(entryId, payload, user) {
