@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -26,13 +26,17 @@ import {
   UserCircle2,
   Plus,
   CircleHelp,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMeta } from '../context/MetaContext.jsx';
-import { fileUrl } from '../api.js';
+import { api, fileUrl } from '../api.js';
 import { initials } from '../utils.js';
 import { useToast } from '../context/ToastContext.jsx';
-import { Spinner } from './Loading.jsx';
+import { prefersReducedMotion } from '../hooks/useReducedMotion.js';
+import { PageSkeleton } from './Loading.jsx';
+import { IconSwap } from './IconSwap.jsx';
 
 const NAV_MAIN = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -135,9 +139,291 @@ function NavItem({ item, onNavigate }) {
       className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
       onClick={onNavigate}
     >
-      <Icon size={18} />
+      <Icon size={18} aria-hidden="true" />
       <span>{item.label}</span>
     </NavLink>
+  );
+}
+
+function OriginMenu({ id, open, children, onClose }) {
+  const menuRef = useRef(null);
+  useLayoutEffect(() => {
+    if (!open || !menuRef.current) return;
+    const menu = menuRef.current;
+    const wrap = menu.parentElement;
+    const trigger = wrap?.querySelector('[data-menu-trigger]');
+    if (!trigger) return;
+    const t = trigger.getBoundingClientRect();
+    const m = menu.getBoundingClientRect();
+    const x = Math.min(Math.max(t.left + t.width / 2 - m.left, 8), Math.max(8, m.width - 8));
+    const y = Math.max(t.top + t.height / 2 - m.top, 0);
+    menu.style.setProperty('--menu-x', `${x}px`);
+    menu.style.setProperty('--menu-y', `${y}px`);
+    const viewport = window.innerWidth;
+    const rect = menu.getBoundingClientRect();
+    if (rect.left < 8) menu.style.left = `${8 - rect.left}px`;
+    else if (rect.right > viewport - 8) menu.style.right = `${viewport - 8 - rect.right}px`;
+    // Keep long labels from widening the layout on narrow screens.
+    menu.style.maxWidth = `${viewport - 16}px`;
+  }, [open]);
+
+  if (!open) return null;
+  return (
+    <div
+      ref={menuRef}
+      id={id}
+      role="menu"
+      className="dropdown-menu"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          onClose?.(true);
+        }
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState(() =>
+    typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+  );
+
+  function toggle(event) {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    const apply = () => {
+      if (next === 'dark') document.documentElement.dataset.theme = 'dark';
+      else delete document.documentElement.dataset.theme;
+      try {
+        localStorage.setItem('gtex.theme', next);
+      } catch {
+        /* storage unavailable */
+      }
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', next === 'dark' ? '#0b1220' : '#ffffff');
+      setTheme(next);
+    };
+    if (!document.startViewTransition || prefersReducedMotion()) {
+      apply();
+      return;
+    }
+    const x = event.clientX || window.innerWidth - 32;
+    const y = event.clientY || 32;
+    const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    const transition = document.startViewTransition(apply);
+    transition.ready
+      .then(() => {
+        document.documentElement.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+          {
+            duration: 420,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          },
+        );
+      })
+      .catch(() => {});
+  }
+
+  return (
+    <button
+      type="button"
+      className="icon-btn theme-toggle"
+      onClick={toggle}
+      aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+      title="Toggle theme"
+    >
+      <IconSwap show={theme === 'dark'} A={Sun} B={Moon} />
+    </button>
+  );
+}
+
+function TopbarSearch({ navigate, canSearchItems }) {
+  const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const [suggestions, setSuggestions] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const inputRef = useRef(null);
+  const listId = 'topbar-suggestions';
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!canSearchItems || q.length < 2) {
+      setSuggestions([]);
+      setLoading(false);
+      setOpen(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setLoading(true);
+      api(`/search/items?q=${encodeURIComponent(q)}`, { signal: controller.signal, ttl: 15_000 })
+        .then((data) => {
+          if (controller.signal.aborted) return;
+          setSuggestions(data.items || []);
+          setActive(-1);
+          setOpen(true);
+        })
+        .catch((err) => {
+          if (err?.name === 'AbortError' || controller.signal.aborted) return;
+          setSuggestions([]);
+          setOpen(true);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    }, 160);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, canSearchItems]);
+
+  function selectItem(item) {
+    setOpen(false);
+    setQuery(item.title || '');
+    navigate(`/search-rate?q=${encodeURIComponent(item.title || '')}`);
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    if (open && active >= 0 && suggestions[active]) {
+      selectItem(suggestions[active]);
+      return;
+    }
+    const q = query.trim();
+    setOpen(false);
+    navigate(q ? `/search-rate?q=${encodeURIComponent(q)}` : '/search-rate');
+    inputRef.current?.blur();
+  }
+
+  function onKeyDown(event) {
+    if (event.key === 'Escape') {
+      if (open) {
+        setOpen(false);
+        return;
+      }
+      if (query) setQuery('');
+      else {
+        setExpanded(false);
+        inputRef.current?.blur();
+      }
+      return;
+    }
+    if (!open || !suggestions.length) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActive((index) => (index + 1) % suggestions.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActive((index) => (index <= 0 ? suggestions.length - 1 : index - 1));
+    }
+  }
+
+  const showResults = open && query.trim().length >= 2;
+
+  return (
+    <form
+      className={`topbar-search ${expanded || query ? 'is-expanded' : ''}`}
+      role="search"
+      onSubmit={submit}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setTimeout(() => setOpen(false), 120);
+        }
+      }}
+    >
+      <button
+        type="button"
+        className="icon-btn topbar-search-toggle"
+        aria-label={expanded ? 'Collapse search' : 'Expand search'}
+        aria-expanded={expanded}
+        onClick={() => {
+          if (query) {
+            setQuery('');
+            setOpen(false);
+            inputRef.current?.focus();
+            return;
+          }
+          if (expanded) {
+            setExpanded(false);
+            setOpen(false);
+          } else {
+            setExpanded(true);
+            requestAnimationFrame(() => inputRef.current?.focus());
+          }
+        }}
+      >
+        <IconSwap show={expanded || Boolean(query)} A={Search} B={X} />
+      </button>
+      <input
+        ref={inputRef}
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setExpanded(true);
+        }}
+        onFocus={() => setExpanded(true)}
+        onKeyDown={onKeyDown}
+        placeholder="Find an item by name, code or barcode…"
+        aria-label="Search items"
+        role="combobox"
+        aria-expanded={showResults}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={active >= 0 && suggestions[active] ? `${listId}-${active}` : undefined}
+        autoComplete="off"
+      />
+      {!showResults ? null : (
+        <div className="search-suggestions" id={listId} role="listbox" aria-label="Item suggestions">
+          {loading && !suggestions.length ? (
+            <div className="search-suggestion-empty" role="status">
+              Searching…
+            </div>
+          ) : suggestions.length ? (
+            suggestions.map((item, index) => (
+              <button
+                key={item.id}
+                type="button"
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={index === active}
+                className={`search-suggestion ${index === active ? 'is-active' : ''}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setActive(index)}
+                onClick={() => selectItem(item)}
+              >
+                <span className="search-suggestion-main">
+                  <strong>{item.title}</strong>
+                  {item.manual_code || item.barcode ? (
+                    <small>{[item.manual_code, item.barcode].filter(Boolean).join(' · ')}</small>
+                  ) : null}
+                </span>
+              </button>
+            ))
+          ) : (
+            <div className="search-suggestion-empty">No matching items.</div>
+          )}
+          <button
+            type="button"
+            className="search-suggestion search-suggestion-all"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const q = query.trim();
+              setOpen(false);
+              navigate(q ? `/search-rate?q=${encodeURIComponent(q)}` : '/search-rate');
+            }}
+          >
+            Search all results for “{query.trim()}”
+          </button>
+        </div>
+      )}
+    </form>
   );
 }
 
@@ -149,7 +435,8 @@ export default function Layout() {
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menu, setMenu] = useState(null);
-  const [search, setSearch] = useState('');
+  const shortcutTriggerRef = useRef(null);
+  const userTriggerRef = useRef(null);
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -157,10 +444,28 @@ export default function Layout() {
   }, [location.pathname]);
 
   useEffect(() => {
+    document.title = `${pageTitle(location.pathname)} · GTEX`;
+  }, [location.pathname]);
+
+  useEffect(() => {
     if (!menu) return undefined;
-    const close = () => setMenu(null);
-    window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
+    const close = (event) => {
+      if (event?.type === 'keydown' && event.key !== 'Escape') return;
+      setMenu(null);
+      if (event?.type === 'keydown') {
+        (menu === 'shortcuts' ? shortcutTriggerRef.current : userTriggerRef.current)?.focus();
+      }
+    };
+    const onPointer = (event) => {
+      if (event.target.closest?.('.dropdown-wrap')) return;
+      close();
+    };
+    window.addEventListener('keydown', close);
+    window.addEventListener('pointerdown', onPointer);
+    return () => {
+      window.removeEventListener('keydown', close);
+      window.removeEventListener('pointerdown', onPointer);
+    };
   }, [menu]);
 
   async function handleLogout() {
@@ -172,12 +477,6 @@ export default function Layout() {
     }
   }
 
-  function submitSearch(event) {
-    event.preventDefault();
-    const q = search.trim();
-    navigate(q ? `/search-rate?q=${encodeURIComponent(q)}` : '/search-rate');
-  }
-
   return (
     <div className="app-shell">
       {sidebarOpen ? <button type="button" className="sidebar-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} /> : null}
@@ -185,9 +484,9 @@ export default function Layout() {
         <div className="sidebar-brand">
           <div className="brand-mark">
             {company?.logo_path ? (
-              <img src={fileUrl(company.logo_path)} alt="" />
+              <img src={fileUrl(company.logo_path)} alt={`${company?.name || 'GTEX'} logo`} decoding="async" />
             ) : (
-              <BookOpen size={22} />
+              <BookOpen size={22} aria-hidden="true" />
             )}
           </div>
           <div className="brand-copy">
@@ -195,11 +494,11 @@ export default function Layout() {
             <span>Local business manager</span>
           </div>
           <button type="button" className="icon-btn sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation">
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        <nav className="sidebar-nav">
+        <nav className="sidebar-nav" aria-label="Main navigation">
           <div className="nav-section">Workspace</div>
           {NAV_MAIN.map((item) => (
             <NavItem key={item.to} item={item} />
@@ -217,7 +516,7 @@ export default function Layout() {
 
         <div className="sidebar-foot">
           <div className="sidebar-tip">
-            <CircleHelp size={16} />
+            <CircleHelp size={16} aria-hidden="true" />
             <span>All data stays on this computer.</span>
           </div>
           <span className="version">GTEX v1.0</span>
@@ -228,109 +527,111 @@ export default function Layout() {
         <header className="topbar">
           <div className="topbar-left">
             <button type="button" className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)} aria-label="Open navigation">
-              <Menu size={20} />
+              <Menu size={20} aria-hidden="true" />
             </button>
             <span className="topbar-title">{pageTitle(location.pathname)}</span>
           </div>
 
-          <form className="topbar-search" onSubmit={submitSearch}>
-            <Search size={16} />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Find an item by name, code or barcode…"
-              aria-label="Search items"
-            />
-          </form>
+          <TopbarSearch navigate={navigate} canSearchItems={has('items.read')} />
 
           <div className="topbar-actions">
+            <ThemeToggle />
+
             <div className="dropdown-wrap">
               <button
+                ref={shortcutTriggerRef}
                 type="button"
+                data-menu-trigger
                 className={`btn btn-ghost btn-sm ${menu === 'shortcuts' ? 'active' : ''}`}
+                aria-haspopup="menu"
+                aria-expanded={menu === 'shortcuts'}
+                aria-controls="shortcuts-menu"
+                aria-label="Shortcut links"
                 onClick={(e) => {
                   e.stopPropagation();
                   if (menu !== 'shortcuts') refreshShortcuts();
                   setMenu(menu === 'shortcuts' ? null : 'shortcuts');
                 }}
               >
-                <Link2 size={16} /> <span className="hide-sm">Shortcuts</span> <ChevronDown size={14} />
+                <Link2 size={16} aria-hidden="true" /> <span className="hide-sm">Shortcuts</span> <ChevronDown size={14} aria-hidden="true" />
               </button>
-              {menu === 'shortcuts' ? (
-                <div className="dropdown-menu" onClick={(e) => e.stopPropagation()}>
-                  <div className="dropdown-head">Shortcut links</div>
-                  {shortcuts.length ? (
-                    shortcuts.map((shortcut) => (
-                      <Link key={shortcut.id} to={shortcut.route} className="dropdown-item">
-                        <Link2 size={15} /> {shortcut.label}
-                      </Link>
-                    ))
-                  ) : (
-                    <div className="dropdown-empty">No shortcuts configured.</div>
-                  )}
-                  <Link to="/shortcuts" className="dropdown-item dropdown-link">
-                    <Settings size={15} /> Manage shortcuts
-                  </Link>
-                </div>
-              ) : null}
+              <OriginMenu id="shortcuts-menu" open={menu === 'shortcuts'} onClose={() => setMenu(null)}>
+                <div className="dropdown-head">Shortcut links</div>
+                {shortcuts.length ? (
+                  shortcuts.map((shortcut) => (
+                    <Link key={shortcut.id} to={shortcut.route} role="menuitem" className="dropdown-item">
+                      <Link2 size={15} aria-hidden="true" /> {shortcut.label}
+                    </Link>
+                  ))
+                ) : (
+                  <div className="dropdown-empty">No shortcuts configured.</div>
+                )}
+                <Link to="/shortcuts" role="menuitem" className="dropdown-item dropdown-link">
+                  <Settings size={15} aria-hidden="true" /> Manage shortcuts
+                </Link>
+              </OriginMenu>
             </div>
 
             <div className="dropdown-wrap">
               <button
+                ref={userTriggerRef}
                 type="button"
+                data-menu-trigger
                 className="user-button"
+                aria-haspopup="menu"
+                aria-expanded={menu === 'user'}
+                aria-controls="user-menu"
+                aria-label={`Account menu for ${user?.full_name || user?.username || 'user'}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   setMenu(menu === 'user' ? null : 'user');
                 }}
               >
-                <span className="avatar">{initials(user?.full_name)}</span>
+                <span className="avatar" aria-hidden="true">{initials(user?.full_name)}</span>
                 <span className="user-copy hide-sm">
                   <strong>{user?.full_name}</strong>
                   <small>{user?.role}</small>
                 </span>
-                <ChevronDown size={14} />
+                <ChevronDown size={14} aria-hidden="true" />
               </button>
-              {menu === 'user' ? (
-                <div className="dropdown-menu dropdown-right" onClick={(e) => e.stopPropagation()}>
-                  <div className="dropdown-head">
-                    {user?.full_name}
-                    <span>{user?.username}</span>
-                  </div>
-                  <Link to="/company" className="dropdown-item">
-                    <Building2 size={15} /> Company profile
-                  </Link>
-                  <Link to="/change-password" className="dropdown-item">
-                    <KeyRound size={15} /> Change password
-                  </Link>
-                  {user?.role === 'admin' ? (
-                    <Link to="/misc" className="dropdown-item">
-                      <Settings size={15} /> Misc. settings
-                    </Link>
-                  ) : null}
-                  <button type="button" className="dropdown-item danger" onClick={handleLogout}>
-                    <LogOut size={15} /> Sign out
-                  </button>
+              <OriginMenu id="user-menu" open={menu === 'user'} onClose={() => setMenu(null)}>
+                <div className="dropdown-head">
+                  {user?.full_name}
+                  <span>{user?.username}</span>
                 </div>
-              ) : null}
+                <Link to="/company" role="menuitem" className="dropdown-item">
+                  <Building2 size={15} aria-hidden="true" /> Company profile
+                </Link>
+                <Link to="/change-password" role="menuitem" className="dropdown-item">
+                  <KeyRound size={15} aria-hidden="true" /> Change password
+                </Link>
+                {user?.role === 'admin' ? (
+                  <Link to="/misc" role="menuitem" className="dropdown-item">
+                    <Settings size={15} aria-hidden="true" /> Misc. settings
+                  </Link>
+                ) : null}
+                <button type="button" role="menuitem" className="dropdown-item danger" onClick={handleLogout}>
+                  <LogOut size={15} aria-hidden="true" /> Sign out
+                </button>
+              </OriginMenu>
             </div>
           </div>
         </header>
 
         <main className="content">
-          <Suspense fallback={<Spinner label="Loading page…" />}>
+          <Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </Suspense>
         </main>
 
         <footer className="app-footer">
-          <span>GTEX · local-first business management</span>
+          <span>GTEX — local-first business management</span>
           <span>Signed in as {user?.username}</span>
         </footer>
       </div>
 
-      <Link to="/customers/new" className="fab" title="New customer">
-        <Plus size={22} />
+      <Link to="/customers/new" className="fab" title="New customer" aria-label="New customer">
+        <Plus size={22} aria-hidden="true" />
       </Link>
     </div>
   );

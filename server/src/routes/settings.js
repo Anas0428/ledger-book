@@ -4,6 +4,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../core/audit.js';
 import { tx } from '../db/database.js';
 import { unprocessable } from '../core/errors.js';
+import { invalidateMetaCache } from '../core/cache.js';
 
 const router = express.Router();
 
@@ -53,6 +54,7 @@ router.put('/', requirePermission('settings.manage'), async (req, res, next) => 
       after,
       reason: 'Misc. Settings update',
     });
+    invalidateMetaCache();
     res.json({ settings: SETTING_DEFS.filter((d) => !d.hidden).map((def) => ({ ...def, value: after[def.key] })) });
   } catch (error) {
     next(error);

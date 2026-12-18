@@ -1,10 +1,10 @@
 import { lazy } from 'react';
-import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, ScrollRestoration } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import { MetaProvider } from './context/MetaContext.jsx';
 import Layout from './components/Layout.jsx';
-import { Spinner } from './components/Loading.jsx';
+import { PageSkeleton } from './components/Loading.jsx';
 
 // Login stays eager so the first screen paints without an extra chunk request.
 import LoginPage from './pages/LoginPage.jsx';
@@ -48,7 +48,10 @@ function ProtectedRoute() {
   if (checking) {
     return (
       <div className="app-boot">
-        <Spinner label="Starting GTEX…" />
+        <PageSkeleton withHeader={false} />
+        <span className="sr-only" role="status">
+          Starting GTEX…
+        </span>
       </div>
     );
   }
@@ -60,6 +63,7 @@ function Shell() {
   return (
     <MetaProvider>
       <Layout />
+      <ScrollRestoration />
     </MetaProvider>
   );
 }

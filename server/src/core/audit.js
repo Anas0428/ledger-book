@@ -100,18 +100,21 @@ export async function listAuditEvents(filters = {}) {
     args.push(`${filters.to}T23:59:59.999Z`);
   }
   if (filters.q) {
-    where.push('(actor_name LIKE ? OR entity LIKE ? OR action LIKE ? OR record_id LIKE ?)');
-    const q = `%${filters.q}%`;
+    where.push('(actor_name ILIKE ? OR entity ILIKE ? OR action ILIKE ? OR record_id ILIKE ?)');
+    const q = `%${String(filters.q).replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
     args.push(q, q, q, q);
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const page = Math.max(1, Number(filters.page) || 1);
   const pageSize = Math.min(200, Math.max(1, Number(filters.pageSize) || 50));
+  const columns = filters.includePayloads
+    ? '*'
+    : 'id, actor_id, actor_name, at, entity, record_id, action, reason';
   const [totalRow, rows] = await Promise.all([
     db.prepare(`SELECT COUNT(*) AS n FROM audit_events ${whereSql}`).get(...args),
     db
       .prepare(
-        `SELECT * FROM audit_events ${whereSql}
+        `SELECT ${columns} FROM audit_events ${whereSql}
          ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`,
       )
       .all(...args, pageSize, (page - 1) * pageSize),

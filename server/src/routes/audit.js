@@ -2,6 +2,7 @@ import express from 'express';
 import { requirePermission } from '../middleware/auth.js';
 import { listAuditEvents, actionLabel } from '../core/audit.js';
 import { getDb } from '../db/database.js';
+import { notFound } from '../core/errors.js';
 
 const router = express.Router();
 
@@ -18,7 +19,12 @@ function parseEvent(row) {
   } catch {
     after = row.after_json;
   }
-  return { ...row, before, after, action_label: actionLabel(row.action) };
+  const hasPayload = row.before_json !== undefined || row.after_json !== undefined;
+  return {
+    ...row,
+    ...(hasPayload ? { before, after } : {}),
+    action_label: actionLabel(row.action),
+  };
 }
 
 router.get('/', requirePermission('audit.read'), async (req, res, next) => {
@@ -50,7 +56,7 @@ router.get('/export', requirePermission('audit.read'), async (req, res, next) =>
     let page = 1;
     let total = 0;
     do {
-      const result = await listAuditEvents({ ...req.query, page, pageSize: 200 });
+      const result = await listAuditEvents({ ...req.query, page, pageSize: 200, includePayloads: true });
       total = result.total;
       collected.push(...result.rows);
       page += 1;
@@ -82,6 +88,18 @@ router.get('/export', requirePermission('audit.read'), async (req, res, next) =>
     res.setHeader('Content-Disposition', 'attachment; filename="audit-trail.csv"');
     res.type('text/csv; charset=utf-8');
     res.send(`\uFEFF${lines.join('\r\n')}\r\n`);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/:id', requirePermission('audit.read'), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) throw notFound('Audit event not found');
+    const row = await getDb().prepare('SELECT * FROM audit_events WHERE id = ?').get(id);
+    if (!row) throw notFound('Audit event not found');
+    res.json(parseEvent(row));
   } catch (error) {
     next(error);
   }

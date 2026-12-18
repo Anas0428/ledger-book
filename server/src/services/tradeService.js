@@ -318,7 +318,7 @@ export async function getTrade(docType, id, user) {
     )
     .get(Number(id));
   if (!row) throw notFound(`${config.title} not found`);
-  const [party, lines, slip, ledger] = await Promise.all([
+  const [party, lines, slip, ledger, balances] = await Promise.all([
     db.prepare(`SELECT * FROM ${config.partyTable} WHERE id = ?`).get(Number(row[config.partyFk])),
     db
       .prepare(
@@ -343,9 +343,9 @@ export async function getTrade(docType, id, user) {
          WHERE m.source_type = ? AND m.source_id = ? ORDER BY m.id`,
       )
       .all(docType, row.id),
+    tradeBalances(docType, row, row[config.partyFk]),
   ]);
 
-  const balances = await tradeBalances(docType, row, row[config.partyFk]);
   return {
     transaction: mapTransaction(row),
     party: party ? { ...party, display_name: partyName(party) } : null,

@@ -19,7 +19,7 @@ export function MetaProvider({ children }) {
     setLoading(true);
     setError(null);
     try {
-      const data = await api('/meta');
+      const data = await api('/meta', { ttl: 30_000 });
       setMeta(data);
       setShortcuts(data.shortcuts || []);
     } catch (err) {
@@ -59,7 +59,7 @@ export function MetaProvider({ children }) {
   const loadOptions = useCallback(async (ref) => {
     if (optionsRef.current[ref]) return optionsRef.current[ref];
     if (optionsInflight.current[ref]) return optionsInflight.current[ref];
-    const request = api(`/options/${ref}`)
+    const request = api(`/options/${ref}`, { ttl: 300_000 })
       .then((data) => {
         optionsRef.current[ref] = data.options;
         setOptions({ ...optionsRef.current });

@@ -6,6 +6,10 @@ import { forbidden, notFound, unprocessable, conflict } from '../core/errors.js'
 import { hasPermission } from '../core/permissions.js';
 import { fromMinor } from '../core/money.js';
 import { accountOpeningMovement, adjustOpeningBalance } from './accountService.js';
+import { invalidateMetaCache } from '../core/cache.js';
+
+// Identifier fields should not use fuzzy trigram matching; partial ILIKE still applies.
+const EXACT_SEARCH_FIELDS = new Set(['manual_code', 'barcode', 'mobile', 'mobile2', 'telephone', 'email', 'cnic', 'ntn']);
 
 const columnCache = new Map();
 const NUMERIC_TYPES = new Set(['money', 'qty', 'percent']);
@@ -112,10 +116,17 @@ export function buildFilters(resource, params = {}) {
   const q = String(params.q || '').trim();
   if (q && resource.searchFields?.length) {
     const like = `%${escapeLike(q)}%`;
-    where.push(
-      `(${resource.searchFields.map((col) => `t.${col} LIKE ? ESCAPE '\\'`).join(' OR ')})`,
-    );
-    for (let i = 0; i < resource.searchFields.length; i += 1) args.push(like);
+    const clauses = [];
+    const fuzzy = q.length >= 3;
+    for (const col of resource.searchFields) {
+      clauses.push(`t.${col} ILIKE ? ESCAPE '\\'`);
+      args.push(like);
+      if (fuzzy && !EXACT_SEARCH_FIELDS.has(col)) {
+        clauses.push(`t.${col} % ?`);
+        args.push(q);
+      }
+    }
+    where.push(`(${clauses.join(' OR ')})`);
   }
 
   for (const filter of resource.filters || []) {
@@ -261,17 +272,19 @@ export function validatePayload(resource, payload, { user, existing = null }) {
 
 export async function checkUnique(resource, data, existingId = null) {
   const db = getDb();
-  const errors = {};
+  const checks = [];
   for (const rule of resource.unique || []) {
     const value = data[rule.field];
     if (isBlank(value)) continue;
-    const row = await db
-      .prepare(
-        `SELECT id FROM ${resource.table}
-         WHERE lower(trim(${rule.field})) = lower(trim(?)) AND id <> ?`,
-      )
-      .get(String(value), existingId || 0);
-    if (row) errors[rule.field] = `${rule.label} is already in use.`;
+    checks.push(
+      db
+        .prepare(
+          `SELECT id FROM ${resource.table}
+           WHERE lower(trim(${rule.field})) = lower(trim(?)) AND id <> ?`,
+        )
+        .get(String(value), existingId || 0)
+        .then((row) => (row ? [rule.field, `${rule.label} is already in use.`] : null)),
+    );
   }
   for (const rule of resource.uniqueComposite || []) {
     const clauses = [];
@@ -286,10 +299,17 @@ export async function checkUnique(resource, data, existingId = null) {
       args.push(data[field] ?? '');
     }
     args.push(existingId || 0);
-    const row = await db
-      .prepare(`SELECT id FROM ${resource.table} WHERE ${clauses.join(' AND ')} AND id <> ?`)
-      .get(...args);
-    if (row) errors[rule.fields[0]] = `${rule.label} already exists.`;
+    checks.push(
+      db
+        .prepare(`SELECT id FROM ${resource.table} WHERE ${clauses.join(' AND ')} AND id <> ?`)
+        .get(...args)
+        .then((row) => (row ? [rule.fields[0], `${rule.label} already exists.`] : null)),
+    );
+  }
+  const results = await Promise.all(checks);
+  const errors = {};
+  for (const result of results) {
+    if (result) errors[result[0]] = result[1];
   }
   if (Object.keys(errors).length) throw conflict('A record with these values already exists.', errors);
 }
@@ -398,6 +418,7 @@ export async function createRecord(resource, payload, user) {
     await writeAudit(user, resource, newId, 'create', null, after);
     return newId;
   });
+  invalidateMetaCache();
 
   return getRecord(resource, id, user);
 }
@@ -474,6 +495,7 @@ export async function updateRecord(resource, id, payload, user) {
 
     await writeAudit(user, resource, id, 'update', before, after, overrideReason);
   });
+  invalidateMetaCache();
 
   return getRecord(resource, id, user);
 }
@@ -490,6 +512,7 @@ export async function archiveRecord(resource, id, user) {
     const after = await getDb().prepare(`SELECT * FROM ${resource.table} WHERE id = ?`).get(Number(id));
     await writeAudit(user, resource, id, 'archive', before, after);
   });
+  invalidateMetaCache();
   return getRecord(resource, id, user);
 }
 
@@ -504,6 +527,7 @@ export async function restoreRecord(resource, id, user) {
     const after = await getDb().prepare(`SELECT * FROM ${resource.table} WHERE id = ?`).get(Number(id));
     await writeAudit(user, resource, id, 'restore', before, after);
   });
+  invalidateMetaCache();
   return getRecord(resource, id, user);
 }
 
@@ -540,31 +564,33 @@ export async function insertStockMovement({ itemId, qtyChange, source, sourceRef
 
 export async function getItemHistory(itemId, user) {
   const db = getDb();
-  const movements = (await db
-    .prepare(
-      `SELECT sm.*, u.full_name AS user_name
-       FROM stock_movements sm LEFT JOIN users u ON u.id = sm.user_id
-       WHERE sm.item_id = ? ORDER BY sm.created_at DESC, sm.id DESC LIMIT 200`,
-    )
-    .all(Number(itemId)))
-    .map((m) => ({
-      ...m,
-      qty_change: fromMinor(m.qty_change, 'qty'),
-      qty_before: fromMinor(m.qty_before, 'qty'),
-      qty_after: fromMinor(m.qty_after, 'qty'),
-    }));
-  const prices = (await db
-    .prepare(
-      `SELECT ph.*, u.full_name AS user_name FROM price_history ph
-       LEFT JOIN users u ON u.id = ph.user_id
-       WHERE ph.item_id = ? ORDER BY ph.created_at DESC, ph.id DESC LIMIT 100`,
-    )
-    .all(Number(itemId)))
-    .map((p) => ({
-      ...p,
-      before: p.before_json ? JSON.parse(p.before_json) : null,
-      after: p.after_json ? JSON.parse(p.after_json) : null,
-    }));
+  const [rawMovements, rawPrices] = await Promise.all([
+    db
+      .prepare(
+        `SELECT sm.*, u.full_name AS user_name
+         FROM stock_movements sm LEFT JOIN users u ON u.id = sm.user_id
+         WHERE sm.item_id = ? ORDER BY sm.created_at DESC, sm.id DESC LIMIT 200`,
+      )
+      .all(Number(itemId)),
+    db
+      .prepare(
+        `SELECT ph.*, u.full_name AS user_name FROM price_history ph
+         LEFT JOIN users u ON u.id = ph.user_id
+         WHERE ph.item_id = ? ORDER BY ph.created_at DESC, ph.id DESC LIMIT 100`,
+      )
+      .all(Number(itemId)),
+  ]);
+  const movements = rawMovements.map((m) => ({
+    ...m,
+    qty_change: fromMinor(m.qty_change, 'qty'),
+    qty_before: fromMinor(m.qty_before, 'qty'),
+    qty_after: fromMinor(m.qty_after, 'qty'),
+  }));
+  const prices = rawPrices.map((p) => ({
+    ...p,
+    before: p.before_json ? JSON.parse(p.before_json) : null,
+    after: p.after_json ? JSON.parse(p.after_json) : null,
+  }));
   return { movements, prices };
 }
 

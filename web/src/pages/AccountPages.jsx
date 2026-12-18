@@ -220,8 +220,8 @@ export function AccountLedgerPage({ listPath = '/accounts', basePath = '/account
             <h2>Ledger movements</h2>
             <p>Newest first. Opening balances are shown as their own movement.</p>
           </div>
-          <button type="button" className="icon-btn" onClick={load} title="Refresh">
-            <RefreshCw size={15} className={loading ? 'spin' : ''} />
+          <button type="button" className="icon-btn" onClick={load} title="Refresh" aria-label="Refresh ledger movements">
+            <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" />
           </button>
         </div>
         {!data.movements.length ? (

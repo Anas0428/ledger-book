@@ -2,6 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import express from 'express';
 import cookieParser from 'cookie-parser';
+import compression from 'compression';
 import { WEB_DIST, IS_TEST } from './config.js';
 import { ensureSchema } from './db/database.js';
 import { loadUser, requireAuth, csrfGuard } from './middleware/auth.js';
@@ -24,12 +25,21 @@ import purchasesRouter from './routes/purchases.js';
 import ledgerRouter from './routes/ledger.js';
 import vouchersRouter from './routes/vouchers.js';
 import expenseMappingsRouter from './routes/expenseMappings.js';
+import searchRouter from './routes/search.js';
 
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  if (!process.env.VERCEL) {
+    app.use(compression({ threshold: 1024 }));
+  }
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
+
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', req.method === 'GET' ? 'private, no-cache' : 'private, no-store');
+    next();
+  });
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -75,15 +85,31 @@ export function createApp() {
   app.use('/api/ledger', ledgerRouter);
   app.use('/api/vouchers', vouchersRouter);
   app.use('/api/expense-mappings', expenseMappingsRouter);
+  app.use('/api/search', searchRouter);
   app.use('/api', uploadsRouter);
   app.use('/api', resourcesRouter);
 
   app.use('/api', notFoundHandler);
 
   if (fs.existsSync(WEB_DIST)) {
-    app.use(express.static(WEB_DIST, { index: false, maxAge: '1h' }));
+    app.use(
+      express.static(WEB_DIST, {
+        index: false,
+        setHeaders(res, filePath) {
+          const rel = path.relative(WEB_DIST, filePath).replace(/\\/g, '/');
+          if (rel.startsWith('assets/')) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (/\.(woff2|png|webp|avif|svg|ico)$/.test(rel)) {
+            res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+          } else {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
     app.use((req, res, next) => {
       if (req.method !== 'GET' || req.path.startsWith('/api')) return next();
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(WEB_DIST, 'index.html'));
     });
   } else {

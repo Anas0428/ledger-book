@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Loader2 } from 'lucide-react';
 import { useMeta } from '../context/MetaContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import Modal from './Modal.jsx';
@@ -13,6 +13,9 @@ export default function RefSelect({
   disabled = false,
   name,
   id,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
+  required = false,
 }) {
   const { options, loadOptions, createOption } = useMeta();
   const { notify } = useToast();
@@ -58,6 +61,9 @@ export default function RefSelect({
           name={name}
           value={value ?? ''}
           disabled={disabled || loading}
+          aria-invalid={Boolean(ariaInvalid) || undefined}
+          aria-describedby={ariaDescribedBy}
+          aria-required={required || undefined}
           onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
         >
           <option value="">{loading ? 'Loading…' : placeholder}</option>
@@ -72,10 +78,11 @@ export default function RefSelect({
             type="button"
             className="icon-btn ref-add"
             title="Add new value"
+            aria-label="Add new value"
             onClick={() => setAdding(true)}
             disabled={disabled}
           >
-            <Plus size={16} />
+            <Plus size={16} aria-hidden="true" />
           </button>
         ) : null}
       </div>
@@ -90,7 +97,7 @@ export default function RefSelect({
                 Cancel
               </button>
               <button type="submit" className="btn btn-primary" form="inline-ref-form" disabled={saving || !title.trim()}>
-                {saving ? 'Saving…' : 'Add value'}
+                {saving ? <><Loader2 size={15} className="spin" aria-hidden="true" /> Saving…</> : 'Add value'}
               </button>
             </>
           }

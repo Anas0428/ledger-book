@@ -5,6 +5,7 @@ import { recordAudit } from '../core/audit.js';
 import { unprocessable } from '../core/errors.js';
 import { EMAIL_RE } from '../core/validation.js';
 import { hasPermission } from '../core/permissions.js';
+import { invalidateMetaCache } from '../core/cache.js';
 
 const router = express.Router();
 
@@ -90,6 +91,7 @@ router.put('/', requirePermission('company.write'), async (req, res, next) => {
       after,
       reason: 'Company profile updated',
     });
+    invalidateMetaCache();
     res.json({ company: after });
   } catch (error) {
     next(error);

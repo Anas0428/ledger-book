@@ -6,10 +6,109 @@ import { useMeta } from '../context/MetaContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { todayInput } from '../utils.js';
+import { prefersReducedMotion } from '../hooks/useReducedMotion.js';
 import PageHeader from './PageHeader.jsx';
 import RefSelect from './RefSelect.jsx';
 import ImageUpload from './ImageUpload.jsx';
-import { Spinner } from './Loading.jsx';
+import Modal from './Modal.jsx';
+import SuccessCheck from './SuccessCheck.jsx';
+import { FormSkeleton } from './Loading.jsx';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+const STICKY_ON_NEW = {
+  customers: ['customer_group_id', 'category_id', 'city_id', 'area_id', 'zone_id', 'sector_id', 'registration_date'],
+  suppliers: ['supplier_group_id', 'city_id', 'area_id', 'zone_id', 'registration_date'],
+  items: ['category_id', 'measure_id', 'brand_id', 'scan_type', 'tax_percent'],
+};
+
+const AUTOCOMPLETE_BY_NAME = {
+  first_name: 'given-name',
+  last_name: 'family-name',
+  full_name: 'name',
+  name: 'name',
+  account_title: 'organization',
+  company_name: 'organization',
+  business_name: 'organization',
+  email: 'email',
+  mobile: 'tel',
+  mobile2: 'tel',
+  phone: 'tel',
+  telephone: 'tel',
+  whatsapp: 'tel',
+  username: 'username',
+};
+
+function autocompleteFor(field) {
+  if (field.type === 'email') return 'email';
+  if (field.type === 'phone') return 'tel';
+  return AUTOCOMPLETE_BY_NAME[field.name] || 'off';
+}
+
+function compileRegex(source, fallback) {
+  try {
+    return new RegExp(String(source || fallback));
+  } catch {
+    return new RegExp(fallback);
+  }
+}
+
+function isValidDateString(value) {
+  const s = String(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+function validateField(field, raw, settings = {}) {
+  const label = field.label || field.name;
+  if (field.type === 'boolean') return null;
+  const blank = raw === null || raw === undefined || String(raw).trim() === '';
+  if (blank) return field.required ? `${label} is required.` : null;
+
+  if (field.type === 'email') {
+    if (!EMAIL_RE.test(String(raw).trim())) return `${label} must be a valid email address.`;
+  } else if (field.type === 'image') {
+    if (/[\\/]/.test(String(raw))) return `${label} contains an invalid file reference.`;
+  } else if (field.type === 'phone') {
+    const normalized = String(raw).trim().replace(/[\s\-().]/g, '');
+    const re = compileRegex(settings.mobile_regex, '^(\\+?92|0)?3[0-9]{9}$');
+    if (!re.test(normalized)) return `${label} does not match the configured mobile-number format.`;
+  } else if (field.type === 'cnic') {
+    const normalized = String(raw).trim().replace(/[\s-]/g, '');
+    const re = compileRegex(settings.cnic_regex, '^[0-9]{5}-?[0-9]{7}-?[0-9]$');
+    if (!re.test(normalized)) return `${label} does not match the configured CNIC format.`;
+  } else if (field.type === 'ntn') {
+    const normalized = String(raw).trim().replace(/[\s-]/g, '');
+    const re = compileRegex(settings.ntn_regex, '^[0-9]{7,13}$');
+    if (!re.test(normalized)) return `${label} does not match the configured NTN format.`;
+  } else if (['money', 'qty', 'percent'].includes(field.type)) {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return `${label} must be a valid number.`;
+    const min = field.min !== undefined ? Number(field.min) : 0;
+    if (n < min) return `${label} must be at least ${min}.`;
+    if (field.max !== undefined && n > Number(field.max)) return `${label} must be at most ${field.max}.`;
+  } else if (field.type === 'number') {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return `${label} must be a valid number.`;
+    if (field.integer !== false && !Number.isInteger(n)) return `${label} must be a whole number.`;
+    if (field.min !== undefined && n < Number(field.min)) return `${label} must be at least ${field.min}.`;
+    if (field.max !== undefined && n > Number(field.max)) return `${label} must be at most ${field.max}.`;
+  } else if (['text', 'textarea'].includes(field.type)) {
+    if (field.max && String(raw).trim().length > Number(field.max)) {
+      return `${label} must be ${field.max} characters or fewer.`;
+    }
+  } else if (field.type === 'date') {
+    if (!isValidDateString(raw)) return `${label} must be a valid date.`;
+  } else if (field.type === 'select') {
+    const options = (field.options || []).map(String);
+    if (options.length && !options.includes(String(raw))) return `${label} must be one of the configured values.`;
+  } else if (field.type === 'ref') {
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n <= 0) return `${label} must reference an existing value.`;
+  }
+  return null;
+}
 
 function initialValue(field, record) {
   if (record) {
@@ -43,7 +142,7 @@ export default function ResourceForm({
   reloadToken = 0,
   onSaved,
 }) {
-  const { getResource } = useMeta();
+  const { getResource, settings } = useMeta();
   const { has } = useAuth();
   const { notify } = useToast();
   const navigate = useNavigate();
@@ -60,8 +159,19 @@ export default function ResourceForm({
   const [priceReason, setPriceReason] = useState('');
   const [override, setOverride] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
+  const [savedNote, setSavedNote] = useState(null);
+  const [discardTarget, setDiscardTarget] = useState(null);
   const initialRef = useRef('{}');
   const savedRef = useRef(false);
+  const inFlightRef = useRef(false);
+  const savedTimerRef = useRef(null);
+
+  useEffect(
+    () => () => {
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!resource) return undefined;
@@ -69,6 +179,7 @@ export default function ResourceForm({
     setLoading(true);
     setLoadError(null);
     setGeneralError(null);
+    setSavedNote(null);
     setErrors({});
     savedRef.current = false;
     if (isEdit) {
@@ -101,10 +212,8 @@ export default function ResourceForm({
   );
 
   useEffect(() => {
-    if (blocker.state !== 'blocked') return;
-    if (window.confirm('Discard unsaved changes?')) blocker.proceed();
-    else blocker.reset();
-  }, [blocker]);
+    if (blocker.state === 'blocked') setDiscardTarget('leave');
+  }, [blocker.state]);
 
   useEffect(() => {
     function beforeUnload(event) {
@@ -133,13 +242,13 @@ export default function ResourceForm({
   }, [resource, isEdit]);
 
   if (!resource) {
-    return <Spinner label="Loading form…" />;
+    return <FormSkeleton />;
   }
 
   if (loadError) {
     return (
       <div className="error-panel">
-        <AlertCircle size={20} />
+        <AlertCircle size={20} aria-hidden="true" />
         <div>
           <strong>Could not load this record</strong>
           <p>{loadError.message}</p>
@@ -151,7 +260,7 @@ export default function ResourceForm({
     );
   }
 
-  if (loading) return <Spinner label="Loading record…" />;
+  if (loading) return <FormSkeleton />;
 
   const canWrite = resource.permissions?.write;
   const sale = Number(values.sale_price || 0);
@@ -167,6 +276,43 @@ export default function ResourceForm({
       delete next[name];
       return next;
     });
+  }
+
+  function focusField(name) {
+    const el = document.querySelector(`[data-field="${name}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+    const target = el.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled])');
+    target?.focus({ preventScroll: true });
+  }
+
+  function onBlurValidate(field) {
+    if (field.readOnly) return;
+    const message = validateField(field, values[field.name], settings);
+    setErrors((current) => {
+      if (message) {
+        if (current[field.name] === message) return current;
+        return { ...current, [field.name]: message };
+      }
+      if (!current[field.name]) return current;
+      const next = { ...current };
+      delete next[field.name];
+      return next;
+    });
+  }
+
+  function validateAll() {
+    const next = {};
+    for (const field of resource.fields) {
+      if (field.readOnly) continue;
+      if (isEdit && field.createOnly) continue;
+      const message = validateField(field, values[field.name], settings);
+      if (message) next[field.name] = message;
+    }
+    if (belowMinimum && override && !overrideReason.trim()) {
+      next.price_override_reason = 'Enter the reason for the override.';
+    }
+    return next;
   }
 
   function buildPayload() {
@@ -189,20 +335,39 @@ export default function ResourceForm({
     return payload;
   }
 
+  function valuesAfterSaveAndNew() {
+    const next = buildValues(resource, null);
+    for (const name of STICKY_ON_NEW[resourceKey] || []) {
+      if (!(name in values)) continue;
+      if (name === 'registration_date') {
+        next[name] = todayInput();
+        continue;
+      }
+      next[name] = values[name];
+    }
+    return next;
+  }
+
   async function submit(event, mode = 'save') {
     event?.preventDefault();
-    if (saving || !canWrite) return;
+    if (inFlightRef.current || saving || !canWrite) return;
     if (belowMinimum && !override) {
       setGeneralError('The sale price is below the minimum sale price. Enable the authorized override or correct the price.');
+      focusField('sale_price');
       return;
     }
-    if (belowMinimum && override && !overrideReason.trim()) {
-      setErrors((current) => ({ ...current, price_override_reason: 'Enter the reason for the override.' }));
+    const clientErrors = validateAll();
+    if (Object.keys(clientErrors).length) {
+      setErrors(clientErrors);
+      setGeneralError('Please correct the highlighted fields.');
+      focusField(Object.keys(clientErrors)[0]);
       return;
     }
+    inFlightRef.current = true;
     setSaving(true);
     setErrors({});
     setGeneralError(null);
+    setSavedNote(null);
     try {
       const payload = buildPayload();
       const saved = isEdit
@@ -212,14 +377,22 @@ export default function ResourceForm({
       notify(`${resource.singular} ${isEdit ? 'updated' : 'created'}.`);
       if (onSaved) onSaved(saved);
       if (mode === 'new') {
-        const next = buildValues(resource, null);
+        const next = valuesAfterSaveAndNew();
         setValues(next);
         initialRef.current = JSON.stringify(next);
         savedRef.current = false;
         setPriceReason('');
         setOverride(false);
         setOverrideReason('');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        setSavedNote(`${resource.singular} created.`);
+        if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+        savedTimerRef.current = setTimeout(() => setSavedNote(null), 2600);
+        window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+        requestAnimationFrame(() => {
+          document
+            .querySelector('#resource-form input:not([type="hidden"]):not([disabled]), #resource-form select:not([disabled]), #resource-form textarea:not([disabled])')
+            ?.focus({ preventScroll: true });
+        });
       } else {
         const target = detailPath ? detailPath(saved) : `${basePath}/${saved.id}`;
         navigate(target, { replace: isEdit });
@@ -229,24 +402,40 @@ export default function ResourceForm({
         setErrors(error.fields);
         const first = Object.keys(error.fields)[0];
         setGeneralError(error.message || 'Please correct the highlighted fields.');
-        if (first) {
-          const el = document.querySelector(`[data-field="${first}"]`);
-          el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          el?.querySelector('input, select, textarea')?.focus();
-        }
+        if (first) focusField(first);
       } else {
         setGeneralError(error.message);
       }
       notify(error.message, 'error');
     } finally {
+      inFlightRef.current = false;
       setSaving(false);
     }
   }
 
   function cancel() {
-    if (dirty && !window.confirm('Discard unsaved changes?')) return;
+    if (dirty && !savedRef.current) {
+      setDiscardTarget('cancel');
+      return;
+    }
     savedRef.current = true;
     navigate(basePath);
+  }
+
+  function confirmDiscard() {
+    const target = discardTarget;
+    setDiscardTarget(null);
+    if (target === 'leave') {
+      blocker.proceed();
+    } else if (target === 'cancel') {
+      savedRef.current = true;
+      navigate(basePath);
+    }
+  }
+
+  function keepEditing() {
+    if (discardTarget === 'leave' && blocker.state === 'blocked') blocker.reset();
+    setDiscardTarget(null);
   }
 
   const heading = titleOverride || (isEdit ? `Edit ${resource.singular.toLowerCase()}` : `New ${resource.singular.toLowerCase()}`);
@@ -263,11 +452,18 @@ export default function ResourceForm({
             <div className="header-buttons">
               {!isEdit ? (
                 <button type="button" className="btn btn-secondary" onClick={(e) => submit(e, 'new')} disabled={saving}>
-                  <Plus size={16} /> Save &amp; new
+                  <Plus size={16} aria-hidden="true" /> Save &amp; new
                 </button>
               ) : null}
-              <button type="submit" form="resource-form" className="btn btn-primary" disabled={saving}>
-                {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+              <button
+                type="submit"
+                form="resource-form"
+                className={`btn btn-primary save-btn ${saving ? 'is-busy' : ''}`}
+                disabled={saving}
+                aria-busy={saving}
+              >
+                <span className="save-progress" aria-hidden="true" />
+                {saving ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
                 {saving ? 'Saving…' : 'Save'}
               </button>
             </div>
@@ -275,15 +471,21 @@ export default function ResourceForm({
         }
       />
 
+      {savedNote ? (
+        <div className="alert alert-success form-success" role="status">
+          <SuccessCheck label={savedNote} />
+        </div>
+      ) : null}
+
       {!canWrite ? (
         <div className="alert alert-warning">
-          <AlertCircle size={18} /> Your role can view this record but not change it.
+          <AlertCircle size={18} aria-hidden="true" /> Your role can view this record but not change it.
         </div>
       ) : null}
 
       {generalError ? (
         <div className="alert alert-error" role="alert">
-          <AlertCircle size={18} />
+          <AlertCircle size={18} aria-hidden="true" />
           <div>
             <strong>Could not save</strong>
             <p>{generalError}</p>
@@ -302,6 +504,7 @@ export default function ResourceForm({
                   field={field}
                   value={values[field.name]}
                   onChange={(value) => setField(field.name, value)}
+                  onBlurValidate={() => onBlurValidate(field)}
                   error={errors[field.name]}
                   disabled={!canWrite || field.readOnly || saving}
                   isEdit={isEdit}
@@ -328,7 +531,7 @@ export default function ResourceForm({
               {belowMinimum ? (
                 <div className="field field-full override-box">
                   <div className="alert alert-warning">
-                    <AlertCircle size={18} />
+                    <AlertCircle size={18} aria-hidden="true" />
                     <div>
                       <strong>Sale price is below the minimum sale price.</strong>
                       <p>
@@ -361,9 +564,10 @@ export default function ResourceForm({
                             }}
                             placeholder="Explain why this sale price is allowed"
                             disabled={saving}
+                            aria-invalid={Boolean(errors.price_override_reason)}
                           />
                           {errors.price_override_reason ? (
-                            <span className="field-error">{errors.price_override_reason}</span>
+                            <span className="field-error" role="alert">{errors.price_override_reason}</span>
                           ) : null}
                         </label>
                       ) : null}
@@ -379,17 +583,23 @@ export default function ResourceForm({
 
         <div className="form-actions">
           <button type="button" className="btn btn-ghost" onClick={cancel} disabled={saving}>
-            <ArrowLeft size={16} /> Cancel
+            <ArrowLeft size={16} aria-hidden="true" /> Cancel
           </button>
           {canWrite ? (
             <>
               {!isEdit ? (
                 <button type="button" className="btn btn-secondary" onClick={(e) => submit(e, 'new')} disabled={saving}>
-                  <Plus size={16} /> Save &amp; new
+                  <Plus size={16} aria-hidden="true" /> Save &amp; new
                 </button>
               ) : null}
-              <button type="submit" className="btn btn-primary" disabled={saving}>
-                {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+              <button
+                type="submit"
+                className={`btn btn-primary save-btn ${saving ? 'is-busy' : ''}`}
+                disabled={saving}
+                aria-busy={saving}
+              >
+                <span className="save-progress" aria-hidden="true" />
+                {saving ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
                 {saving ? 'Saving…' : isEdit ? 'Save changes' : `Create ${resource.singular.toLowerCase()}`}
               </button>
             </>
@@ -406,19 +616,47 @@ export default function ResourceForm({
       ) : null}
 
       {typeof footer === 'function' ? footer({ record, setField, values }) : footer}
+
+      {discardTarget ? (
+        <Modal
+          title="Discard unsaved changes?"
+          subtitle="Your edits on this form have not been saved."
+          size="sm"
+          danger
+          onClose={keepEditing}
+          footer={
+            <>
+              <button type="button" className="btn btn-secondary" onClick={keepEditing} data-autofocus>
+                Keep editing
+              </button>
+              <button type="button" className="btn btn-danger" onClick={confirmDiscard}>
+                Discard changes
+              </button>
+            </>
+          }
+        >
+          <p>Leaving this page will remove everything you have entered so far.</p>
+        </Modal>
+      ) : null}
     </div>
   );
 }
 
-function Field({ field, value, onChange, error, disabled, isEdit }) {
+function Field({ field, value, onChange, onBlurValidate, error, disabled, isEdit }) {
   const labelId = `field-${field.name}`;
+  const hintId = `${labelId}-hint`;
+  const errorId = `${labelId}-error`;
+  const describedBy = [field.help ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined;
   const common = {
     id: labelId,
     name: field.name,
     value: value ?? '',
     disabled,
     onChange: (e) => onChange(e.target.value),
+    onBlur: onBlurValidate,
     'aria-invalid': Boolean(error),
+    'aria-describedby': describedBy,
+    'aria-required': field.required || undefined,
   };
   const type = field.type;
   let control;
@@ -447,16 +685,21 @@ function Field({ field, value, onChange, error, disabled, isEdit }) {
         allowInline={Boolean(field.inline)}
         disabled={disabled}
         placeholder={`Select ${field.label.toLowerCase()}…`}
+        aria-invalid={Boolean(error)}
+        aria-describedby={describedBy}
+        required={field.required}
       />
     );
   } else if (type === 'boolean') {
     control = (
       <label className="switch-row">
         <input
+          id={labelId}
           type="checkbox"
           checked={Boolean(value)}
           disabled={disabled}
           onChange={(e) => onChange(e.target.checked)}
+          aria-describedby={describedBy}
         />
         <span className="switch" aria-hidden="true" />
         <span className="switch-copy">{value ? 'Yes' : 'No'}</span>
@@ -473,33 +716,39 @@ function Field({ field, value, onChange, error, disabled, isEdit }) {
       inputType = 'number';
       step = type === 'qty' ? '0.001' : type === 'money' || type === 'percent' ? '0.01' : '1';
     }
+    let inputMode;
+    if (['money', 'qty', 'percent'].includes(type)) inputMode = 'decimal';
+    else if (type === 'number') inputMode = field.integer === false ? 'decimal' : 'numeric';
+    else if (type === 'phone') inputMode = 'tel';
+    else if (type === 'cnic' || type === 'ntn') inputMode = 'numeric';
+
     control = (
       <input
         {...common}
         type={inputType}
         step={step}
         min={['money', 'qty', 'percent', 'number'].includes(type) ? field.min ?? 0 : undefined}
-        max={field.max && inputType === 'number' ? field.max : undefined}
-        inputMode={['money', 'qty', 'percent', 'number', 'phone', 'ntn', 'cnic'].includes(type) ? 'decimal' : undefined}
+        max={field.max !== undefined && inputType === 'number' ? field.max : undefined}
+        inputMode={inputMode}
         maxLength={inputType === 'text' || inputType === 'email' ? field.max : undefined}
-        required={field.required && !isEdit}
-        autoComplete="off"
+        autoComplete={autocompleteFor(field)}
       />
     );
   }
 
   const wide = type === 'textarea' || type === 'image';
+  const labelledControl = type !== 'boolean' && type !== 'image';
 
   return (
     <div className={`field ${wide ? 'field-full' : ''} ${error ? 'has-error' : ''} ${disabled ? 'is-disabled' : ''}`} data-field={field.name}>
-      <label htmlFor={labelId} className="field-label">
+      <label htmlFor={labelledControl ? labelId : undefined} className="field-label">
         {field.label}
-        {field.required ? <em>*</em> : null}
+        {field.required ? <em aria-hidden="true">*</em> : null}
         {field.readOnly ? <span className="field-tag">read-only</span> : null}
       </label>
       {control}
-      {field.help ? <span className="hint">{field.help}</span> : null}
-      {error ? <span className="field-error">{error}</span> : null}
+      {field.help ? <span className="hint" id={hintId}>{field.help}</span> : null}
+      {error ? <span className="field-error" id={errorId} aria-live="polite">{error}</span> : null}
     </div>
   );
 }

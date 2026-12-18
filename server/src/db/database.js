@@ -31,7 +31,14 @@ export function getPool() {
       ssl: local ? false : { rejectUnauthorized: false },
       max: Number(process.env.PGPOOL_MAX || 5),
       idleTimeoutMillis: 10_000,
-      connectionTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 5_000,
+      statement_timeout: 15_000,
+      idle_in_transaction_session_timeout: 10_000,
+      application_name: 'gtex',
+      allowExitOnIdle: true,
+    });
+    pool.on('error', (error) => {
+      console.error('[pg] idle client error', error);
     });
   }
   return pool;

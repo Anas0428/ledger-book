@@ -1,8 +1,23 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+function siteUrl() {
+  const host = process.env.SITE_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '';
+  if (!host) return '';
+  return host.startsWith('http') ? host.replace(/\/$/, '') : `https://${host.replace(/\/$/, '')}`;
+}
+
+function socialMetaPlugin() {
+  return {
+    name: 'gtex-social-meta',
+    transformIndexHtml(html) {
+      return html.replaceAll('__SITE_URL__', siteUrl());
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), socialMetaPlugin()],
   server: {
     port: 5173,
     proxy: {

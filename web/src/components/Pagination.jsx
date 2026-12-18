@@ -24,20 +24,20 @@ export default function Pagination({ page = 1, pages = 1, total = 0, pageSize = 
             ))}
           </select>
         ) : null}
-        <button type="button" className="icon-btn" onClick={() => onPage(1)} disabled={page <= 1} title="First page">
-          <ChevronsLeft size={16} />
+        <button type="button" className="icon-btn" onClick={() => onPage(1)} disabled={page <= 1} title="First page" aria-label="First page">
+          <ChevronsLeft size={16} aria-hidden="true" />
         </button>
-        <button type="button" className="icon-btn" onClick={() => onPage(page - 1)} disabled={page <= 1} title="Previous page">
-          <ChevronLeft size={16} />
+        <button type="button" className="icon-btn" onClick={() => onPage(page - 1)} disabled={page <= 1} title="Previous page" aria-label="Previous page">
+          <ChevronLeft size={16} aria-hidden="true" />
         </button>
         <span className="page-indicator">
           {page} / {pages}
         </span>
-        <button type="button" className="icon-btn" onClick={() => onPage(page + 1)} disabled={page >= pages} title="Next page">
-          <ChevronRight size={16} />
+        <button type="button" className="icon-btn" onClick={() => onPage(page + 1)} disabled={page >= pages} title="Next page" aria-label="Next page">
+          <ChevronRight size={16} aria-hidden="true" />
         </button>
-        <button type="button" className="icon-btn" onClick={() => onPage(pages)} disabled={page >= pages} title="Last page">
-          <ChevronsRight size={16} />
+        <button type="button" className="icon-btn" onClick={() => onPage(pages)} disabled={page >= pages} title="Last page" aria-label="Last page">
+          <ChevronsRight size={16} aria-hidden="true" />
         </button>
       </div>
     </div>

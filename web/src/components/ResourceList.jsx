@@ -1,31 +1,64 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
+  Archive,
   Download,
+  Edit3,
   FileText,
   Filter,
+  Package,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   SlidersHorizontal,
-  Edit3,
-  Archive,
-  RotateCcw,
   Users,
-  Package,
 } from 'lucide-react';
 import { api, download, queryString, fileUrl } from '../api.js';
 import { useMeta } from '../context/MetaContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { formatDate, formatMoney, formatPercent, formatQty, firstOfMonthInput } from '../utils.js';
+import { prefersReducedMotion } from '../hooks/useReducedMotion.js';
 import PageHeader from './PageHeader.jsx';
 import Pagination from './Pagination.jsx';
 import EmptyState from './EmptyState.jsx';
 import Badge from './Badge.jsx';
 import RefSelect from './RefSelect.jsx';
+import Modal from './Modal.jsx';
 import { TableSkeleton } from './Loading.jsx';
+
+function useDelayedFlag(value, delay = 140) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!value) {
+      setShown(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setShown(true), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return shown;
+}
+
+function collapseRow(tr) {
+  if (!tr || prefersReducedMotion()) return Promise.resolve();
+  const height = tr.getBoundingClientRect().height;
+  for (const cell of tr.querySelectorAll('td')) {
+    cell.style.paddingTop = '0';
+    cell.style.paddingBottom = '0';
+    cell.style.overflow = 'hidden';
+  }
+  const animation = tr.animate(
+    [
+      { height: `${height}px`, opacity: 1 },
+      { height: '0px', opacity: 0 },
+    ],
+    { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+  );
+  return animation.finished.catch(() => {});
+}
 
 export default function ResourceList({
   resourceKey,
@@ -51,7 +84,9 @@ export default function ResourceList({
   const { has } = useAuth();
   const { notify } = useToast();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const resource = getResource(resourceKey);
+  const filterKeys = useMemo(() => (resource?.filters || []).map((filter) => filter.param), [resource]);
 
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -70,23 +105,77 @@ export default function ResourceList({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [confirmArchive, setConfirmArchive] = useState(null);
+  const [urlReady, setUrlReady] = useState(false);
   const onQueryRef = useRef(onQueryChange);
   onQueryRef.current = onQueryChange;
 
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 300);
-    return () => clearTimeout(timer);
-  }, [query]);
-
+  // Restore state from the URL so returning from a detail page keeps filters/page/sort.
   useEffect(() => {
     if (!resource) return;
-    setPageSize(resource.pageSize || 20);
-    setSort(resource.defaultSort || 'id');
-    setDir(resource.defaultDir || 'desc');
-    setFilters(defaultFilters);
-    setPage(1);
+    setPageSize(Number(searchParams.get('pageSize')) || resource.pageSize || 20);
+    setSort(searchParams.get('sort') || resource.defaultSort || 'id');
+    setDir(searchParams.get('dir') || resource.defaultDir || 'desc');
+    const nextFilters = { ...defaultFilters };
+    let hasFilter = false;
+    for (const key of filterKeys) {
+      const value = searchParams.get(`f_${key}`);
+      if (value !== null && value !== '') {
+        nextFilters[key] = value;
+        hasFilter = true;
+      }
+    }
+    setFilters(nextFilters);
+    const initialQuery = searchParams.get('q') || '';
+    setQuery(initialQuery);
+    setDebouncedQuery(initialQuery.trim());
+    setFrom(searchParams.get('from') || (reportMode ? firstOfMonthInput() : ''));
+    setTo(searchParams.get('to') || '');
+    setIncludeArchived(searchParams.get('archived') === '1');
+    setPage(Number(searchParams.get('page')) || 1);
+    setShowFilters(reportMode || hasFilter);
+    setUrlReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resourceKey, resource?.pageSize]);
+
+  useEffect(() => {
+    if (!resource || !urlReady) return;
+    const next = new URLSearchParams();
+    if (debouncedQuery) next.set('q', debouncedQuery);
+    if (page > 1) next.set('page', String(page));
+    if (pageSize !== (resource.pageSize || 20)) next.set('pageSize', String(pageSize));
+    if (sort !== (resource.defaultSort || 'id')) next.set('sort', sort);
+    if (dir !== (resource.defaultDir || 'desc')) next.set('dir', dir);
+    if (includeArchived) next.set('archived', '1');
+    if (from) next.set('from', from);
+    if (to) next.set('to', to);
+    for (const key of filterKeys) {
+      const value = filters[key];
+      if (value !== '' && value !== null && value !== undefined && value !== false) {
+        next.set(`f_${key}`, String(value));
+      }
+    }
+    setSearchParams(next, { replace: true });
+  }, [
+    urlReady,
+    debouncedQuery,
+    page,
+    pageSize,
+    sort,
+    dir,
+    includeArchived,
+    from,
+    to,
+    filters,
+    filterKeys,
+    resource,
+    setSearchParams,
+  ]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 180);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   const params = useMemo(() => {
     const result = {
@@ -105,12 +194,12 @@ export default function ResourceList({
 
   useEffect(() => {
     if (!resource) return undefined;
-    let active = true;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
-    api(`/${resourceKey}${queryString(params)}`)
+    api(`/${resourceKey}${queryString(params)}`, { signal: controller.signal })
       .then((data) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setRows(data.rows);
         setTotal(data.total);
         setPages(data.pages);
@@ -119,12 +208,13 @@ export default function ResourceList({
         onQueryRef.current?.(queryForParent);
       })
       .catch((err) => {
-        if (active) setError(err);
+        if (err?.name === 'AbortError' || controller.signal.aborted) return;
+        setError(err);
       })
-      .finally(() => active && setLoading(false));
-    return () => {
-      active = false;
-    };
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, [resourceKey, resource, params, reloadKey, reloadToken]);
 
   const activeFilterCount = useMemo(() => {
@@ -149,6 +239,10 @@ export default function ResourceList({
         };
       });
   }, [resource, hiddenColumns]);
+
+  const initialLoading = loading && rows.length === 0;
+  const showSkeleton = useDelayedFlag(initialLoading, 140);
+  const isRefreshing = loading && rows.length > 0;
 
   if (!resource) {
     return <TableSkeleton rows={8} cols={5} />;
@@ -195,33 +289,53 @@ export default function ResourceList({
   }
 
   async function archive(row) {
-    if (!window.confirm(`Archive this ${resource.singular.toLowerCase()}? Historical references are preserved.`)) return;
-    try {
-      await api(`/${resourceKey}/${row.id}`, { method: 'DELETE' });
+    setConfirmArchive(null);
+    const previousRows = rows;
+    const previousTotal = total;
+    const tr = document.querySelector(`tr[data-row-id="${row.id}"]`);
+    const request = api(`/${resourceKey}/${row.id}`, { method: 'DELETE' }).then(
+      () => null,
+      (err) => err,
+    );
+    await collapseRow(tr);
+    if (includeArchived) {
+      setRows((current) => current.map((item) => (item.id === row.id ? { ...item, active: false } : item)));
+    } else {
+      setRows((current) => current.filter((item) => item.id !== row.id));
+      setTotal((current) => Math.max(0, current - 1));
+      if (rows.length === 1 && page > 1) setPage(page - 1);
+    }
+    const failure = await request;
+    if (failure) {
+      setRows(previousRows);
+      setTotal(previousTotal);
+      notify(failure.message, 'error');
+    } else {
       notify(`${resource.singular} archived.`);
-      setReloadKey((k) => k + 1);
-    } catch (err) {
-      notify(err.message, 'error');
     }
   }
 
   async function restore(row) {
+    const previousRows = rows;
+    setRows((current) => current.map((item) => (item.id === row.id ? { ...item, active: true } : item)));
     try {
       await api(`/${resourceKey}/${row.id}/restore`, { method: 'POST' });
       notify(`${resource.singular} restored.`);
-      setReloadKey((k) => k + 1);
     } catch (err) {
+      setRows(previousRows);
       notify(err.message, 'error');
     }
   }
 
-  function cellValue(row, col) {
+  function cellValue(row, col, target) {
     const field = col.field;
     const raw = row[col.key];
     if (col.key === 'display_name') {
       return (
         <div className="primary-cell">
-          <span>{row.display_name || '—'}</span>
+          <Link to={target} className="primary-link" onClick={(e) => e.stopPropagation()}>
+            {row.display_name || '—'}
+          </Link>
           {row.manual_code ? <small>{row.manual_code}</small> : null}
         </div>
       );
@@ -231,7 +345,16 @@ export default function ResourceList({
     if (field?.type === 'money') return formatMoney(raw, settings.currency || 'PKR');
     if (field?.type === 'qty') {
       const low = col.key === 'stock_qty' && row.min_qty > 0 && Number(raw) <= Number(row.min_qty);
-      return <span className={low ? 'text-warning strong' : ''}>{formatQty(raw)}</span>;
+      if (!low) return formatQty(raw);
+      return (
+        <span
+          className="text-warning strong"
+          title={`At or below minimum — ${formatQty(raw)} in stock (minimum ${formatQty(row.min_qty)}).`}
+        >
+          {formatQty(raw)}
+          <span className="sr-only"> — at or below minimum of {formatQty(row.min_qty)}</span>
+        </span>
+      );
     }
     if (field?.type === 'percent') return formatPercent(raw);
     if (field?.type === 'date') return formatDate(raw);
@@ -239,7 +362,11 @@ export default function ResourceList({
       return raw ? <Badge tone="green">Yes</Badge> : <Badge tone="gray">No</Badge>;
     }
     if (field?.type === 'image') {
-      return raw ? <img className="table-thumb" src={fileUrl(raw)} alt="" /> : '—';
+      return raw ? (
+        <img className="table-thumb" src={fileUrl(raw)} alt="" loading="lazy" decoding="async" width="40" height="40" />
+      ) : (
+        '—'
+      );
     }
     if (field?.type === 'select' && col.key === 'classification') {
       const tones = { Asset: 'blue', Liability: 'amber', Equity: 'purple', Income: 'green', Expense: 'red', Shareholder: 'teal' };
@@ -251,7 +378,7 @@ export default function ResourceList({
   if (!canRead) {
     return (
       <div className="error-panel">
-        <AlertCircle size={20} />
+        <AlertCircle size={20} aria-hidden="true" />
         <div>
           <strong>Access denied</strong>
           <p>Your role does not allow viewing {resource.title.toLowerCase()}.</p>
@@ -259,6 +386,8 @@ export default function ResourceList({
       </div>
     );
   }
+
+  const rowLabel = (row) => row.display_name || `${resource.singular} #${row.id}`;
 
   return (
     <div className="list-page">
@@ -271,7 +400,7 @@ export default function ResourceList({
             {headerActions}
             {canWrite && !hideNew ? (
               <Link to={createPath} className="btn btn-primary">
-                <Plus size={16} /> New {resource.singular.toLowerCase()}
+                <Plus size={16} aria-hidden="true" /> New {resource.singular.toLowerCase()}
               </Link>
             ) : null}
           </>
@@ -280,7 +409,7 @@ export default function ResourceList({
 
       <div className="toolbar">
         <div className="toolbar-search">
-          <Search size={16} />
+          <Search size={16} aria-hidden="true" />
           <input
             value={query}
             onChange={(e) => {
@@ -297,16 +426,17 @@ export default function ResourceList({
             type="button"
             className={`btn btn-secondary btn-sm ${showFilters ? 'active' : ''}`}
             onClick={() => setShowFilters((v) => !v)}
+            aria-expanded={showFilters}
           >
-            <SlidersHorizontal size={15} /> Filters
+            <SlidersHorizontal size={15} aria-hidden="true" /> Filters
             {activeFilterCount ? <span className="count-pill">{activeFilterCount}</span> : null}
           </button>
           <div className="btn-group">
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => exportAs('csv')} title="Export CSV">
-              <Download size={15} /> CSV
+              <Download size={15} aria-hidden="true" /> CSV
             </button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => exportAs('pdf')} title="Export PDF">
-              <FileText size={15} /> PDF
+              <FileText size={15} aria-hidden="true" /> PDF
             </button>
           </div>
           <button
@@ -316,7 +446,7 @@ export default function ResourceList({
             title="Refresh"
             aria-label="Refresh list"
           >
-            <RefreshCw size={16} className={loading ? 'spin' : ''} />
+            <RefreshCw size={16} className={loading ? 'spin' : ''} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -406,18 +536,18 @@ export default function ResourceList({
           </div>
           <div className="filter-foot">
             <button type="button" className="btn btn-ghost btn-sm" onClick={resetFilters}>
-              <Filter size={14} /> Reset filters
+              <Filter size={14} aria-hidden="true" /> Reset filters
             </button>
           </div>
         </div>
       ) : null}
 
-      <div className="table-card">
-        {loading ? (
+      <div className={`table-card ${isRefreshing ? 'is-refreshing' : ''}`} aria-busy={loading}>
+        {showSkeleton ? (
           <TableSkeleton rows={7} cols={columns.length + 1} />
         ) : error ? (
           <div className="error-panel">
-            <AlertCircle size={20} />
+            <AlertCircle size={20} aria-hidden="true" />
             <div>
               <strong>Could not load records</strong>
               <p>{error.message}</p>
@@ -426,6 +556,8 @@ export default function ResourceList({
               Try again
             </button>
           </div>
+        ) : initialLoading ? (
+          <div className="table-card-placeholder" aria-hidden="true" />
         ) : rows.length === 0 ? (
           <EmptyState
             icon={resourceKey === 'items' ? Package : Users}
@@ -439,7 +571,7 @@ export default function ResourceList({
               canWrite && !hideNew ? (
                 emptyAction || (
                   <Link to={createPath} className="btn btn-primary">
-                    <Plus size={16} /> New {resource.singular.toLowerCase()}
+                    <Plus size={16} aria-hidden="true" /> New {resource.singular.toLowerCase()}
                   </Link>
                 )
               ) : null
@@ -454,10 +586,16 @@ export default function ResourceList({
                     <th
                       key={col.key}
                       className={col.sortable ? 'sortable' : ''}
-                      onClick={() => col.sortable && changeSort(col.key)}
+                      aria-sort={sort === col.key ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
                     >
-                      {col.label}
-                      {sort === col.key ? <span className="sort-arrow">{dir === 'asc' ? '▲' : '▼'}</span> : null}
+                      {col.sortable ? (
+                        <button type="button" className="sort-btn" onClick={() => changeSort(col.key)}>
+                          {col.label}
+                          {sort === col.key ? <span className="sort-arrow">{dir === 'asc' ? '↑' : '↓'}</span> : null}
+                        </button>
+                      ) : (
+                        col.label
+                      )}
                     </th>
                   ))}
                   <th className="actions-col">Actions</th>
@@ -467,24 +605,36 @@ export default function ResourceList({
                 {rows.map((row) => {
                   const target = editPath ? editPath(row) : `${listPath}/${row.id}`;
                   return (
-                    <tr key={row.id} onClick={() => navigate(target)} className="clickable-row">
+                    <tr key={row.id} data-row-id={row.id} onClick={() => navigate(target)} className="clickable-row">
                       {columns.map((col) => (
-                        <td key={col.key}>{cellValue(row, col)}</td>
+                        <td key={col.key}>{cellValue(row, col, target)}</td>
                       ))}
                       <td className="actions-col" onClick={(e) => e.stopPropagation()}>
                         <div className="row-actions">
-                          <Link to={target} className="icon-btn" title="Open">
-                            <Edit3 size={15} />
+                          <Link to={target} className="icon-btn" title="Open" aria-label={`Open ${rowLabel(row)}`}>
+                            <Edit3 size={15} aria-hidden="true" />
                           </Link>
                           {rowActions ? rowActions(row) : null}
                           {canArchive && row.active !== false ? (
-                            <button type="button" className="icon-btn danger" title="Archive" onClick={() => archive(row)}>
-                              <Archive size={15} />
+                            <button
+                              type="button"
+                              className="icon-btn danger"
+                              title="Archive"
+                              aria-label={`Archive ${rowLabel(row)}`}
+                              onClick={() => setConfirmArchive(row)}
+                            >
+                              <Archive size={15} aria-hidden="true" />
                             </button>
                           ) : null}
                           {canArchive && row.active === false ? (
-                            <button type="button" className="icon-btn" title="Restore" onClick={() => restore(row)}>
-                              <RotateCcw size={15} />
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              title="Restore"
+                              aria-label={`Restore ${rowLabel(row)}`}
+                              onClick={() => restore(row)}
+                            >
+                              <RotateCcw size={15} aria-hidden="true" />
                             </button>
                           ) : null}
                         </div>
@@ -510,6 +660,29 @@ export default function ResourceList({
           />
         ) : null}
       </div>
+
+      {confirmArchive ? (
+        <Modal
+          title={`Archive this ${resource.singular.toLowerCase()}?`}
+          subtitle={rowLabel(confirmArchive)}
+          onClose={() => setConfirmArchive(null)}
+          footer={
+            <>
+              <button type="button" className="btn btn-secondary" onClick={() => setConfirmArchive(null)} data-autofocus>
+                Keep it
+              </button>
+              <button type="button" className="btn btn-danger" onClick={() => archive(confirmArchive)}>
+                Archive
+              </button>
+            </>
+          }
+        >
+          <p>
+            Historical references are preserved. You can show archived records with the “Include archived” filter and
+            restore this {resource.singular.toLowerCase()} later.
+          </p>
+        </Modal>
+      ) : null}
     </div>
   );
 }

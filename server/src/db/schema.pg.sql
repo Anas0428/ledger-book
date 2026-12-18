@@ -556,3 +556,42 @@ CREATE TABLE IF NOT EXISTS expense_account_mappings (
 );
 CREATE INDEX IF NOT EXISTS ix_expense_mappings_type ON expense_account_mappings(lower(expense_type));
 CREATE INDEX IF NOT EXISTS ix_expense_mappings_account ON expense_account_mappings(account_id);
+
+-- Performance indexes: party balances, trade lists, active masters, ledger, audit, search.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE INDEX IF NOT EXISTS ix_sales_party_finalized_date
+  ON sales_transactions (customer_id, document_date, id) INCLUDE (total)
+  WHERE status = 'finalized';
+CREATE INDEX IF NOT EXISTS ix_purchases_party_finalized_date
+  ON purchase_transactions (supplier_id, document_date, id) INCLUDE (total)
+  WHERE status = 'finalized';
+
+CREATE INDEX IF NOT EXISTS ix_sales_status_date_id
+  ON sales_transactions (status, document_date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS ix_purchases_status_date_id
+  ON purchase_transactions (status, document_date DESC, id DESC);
+
+CREATE INDEX IF NOT EXISTS ix_customers_active_created
+  ON customers (active, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS ix_suppliers_active_created
+  ON suppliers (active, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS ix_items_active_title
+  ON items (active, title);
+CREATE INDEX IF NOT EXISTS ix_employees_active_created
+  ON employees (active, created_at DESC, id DESC);
+
+CREATE INDEX IF NOT EXISTS ix_account_movements_status_txdate
+  ON account_movements (status, transaction_date, id);
+CREATE INDEX IF NOT EXISTS ix_audit_events_action ON audit_events (action);
+CREATE INDEX IF NOT EXISTS ix_audit_events_entity_actor ON audit_events (entity, actor_id);
+
+CREATE INDEX IF NOT EXISTS ix_customers_trgm_name ON customers USING gin (account_title gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_customers_trgm_first ON customers USING gin (first_name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_customers_trgm_last ON customers USING gin (last_name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_customers_trgm_mobile ON customers USING gin (mobile gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_suppliers_trgm_name ON suppliers USING gin (account_title gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_employees_trgm_name ON employees USING gin (account_title gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_items_trgm_title ON items USING gin (title gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_items_trgm_manual_code ON items USING gin (manual_code gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_accounts_trgm_title ON accounts USING gin (title gin_trgm_ops);

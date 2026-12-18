@@ -47,6 +47,9 @@ export async function buildMeta(user) {
         getSetting('item.custom3_label'),
       ],
       min_password_length: getSetting('security.min_password_length'),
+      mobile_regex: getSetting('validation.mobile_regex'),
+      cnic_regex: getSetting('validation.cnic_regex'),
+      ntn_regex: getSetting('validation.ntn_regex'),
     },
     server_time: new Date().toISOString(),
   };
