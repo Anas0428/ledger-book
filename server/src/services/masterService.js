@@ -243,8 +243,9 @@ export function validatePayload(resource, payload, { user, existing = null }) {
     }
     if (!isFieldVisible(field, state)) {
       if (existing && !field.virtual) {
-        data[field.name] = field.type === 'boolean' ? 0 : null;
-        state[field.name] = data[field.name];
+        const cleared = ['boolean', 'money', 'qty', 'percent', 'number'].includes(field.type) ? 0 : null;
+        data[field.name] = cleared;
+        state[field.name] = cleared;
       }
       continue;
     }

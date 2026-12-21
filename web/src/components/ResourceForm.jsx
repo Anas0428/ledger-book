@@ -49,6 +49,7 @@ function isFieldVisible(field, values) {
   const condition = field?.showWhen;
   if (!condition || !condition.field) return true;
   const actual = values[condition.field];
+  if (Array.isArray(condition.in)) return condition.in.map(String).includes(String(actual ?? ''));
   if (typeof condition.equals === 'boolean') return Boolean(actual) === condition.equals;
   return String(actual ?? '') === String(condition.equals ?? '');
 }

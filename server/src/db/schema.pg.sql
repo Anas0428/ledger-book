@@ -222,7 +222,7 @@ CREATE TABLE IF NOT EXISTS employees (
   account_title     TEXT,
   designation       TEXT,
   salary_type       TEXT NOT NULL DEFAULT 'Monthly'
-                    CHECK (salary_type IN ('Monthly', 'Daily', 'Commission', 'Salary + Commission')),
+                    CHECK (salary_type IN ('Monthly', 'Commission', 'Salary + Commission')),
   salary_amount     INTEGER NOT NULL DEFAULT 0,
   commission_amount INTEGER NOT NULL DEFAULT 0,
   first_name        TEXT NOT NULL,
@@ -428,6 +428,10 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS bank_name TEXT;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS bank_title TEXT;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS bank_account_number TEXT;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS bank_name TEXT;
+UPDATE employees SET salary_type = 'Monthly' WHERE salary_type = 'Daily';
+ALTER TABLE employees DROP CONSTRAINT IF EXISTS employees_salary_type_check;
+ALTER TABLE employees ADD CONSTRAINT employees_salary_type_check
+  CHECK (salary_type IN ('Monthly', 'Commission', 'Salary + Commission'));
 CREATE INDEX IF NOT EXISTS ix_customers_category ON customers(category_id);
 CREATE INDEX IF NOT EXISTS ix_account_movements_txdate ON account_movements(transaction_date, id);
 CREATE INDEX IF NOT EXISTS ix_account_movements_effective_date

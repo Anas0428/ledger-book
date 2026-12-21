@@ -218,7 +218,7 @@ CREATE TABLE IF NOT EXISTS employees (
   account_title     TEXT,
   designation       TEXT,
   salary_type       TEXT NOT NULL DEFAULT 'Monthly'
-                    CHECK (salary_type IN ('Monthly', 'Daily', 'Commission', 'Salary + Commission')),
+                    CHECK (salary_type IN ('Monthly', 'Commission', 'Salary + Commission')),
   salary_amount     INTEGER NOT NULL DEFAULT 0,
   commission_amount INTEGER NOT NULL DEFAULT 0,
   first_name        TEXT NOT NULL,

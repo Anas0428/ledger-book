@@ -186,6 +186,84 @@ test('supplier and employee bank fields use the SBP bank dropdown', async () => 
   assert.equal(employee.data.bank_name, 'Meezan Bank');
 });
 
+test('employee salary types and conditional salary/commission fields', async () => {
+  const meta = await admin.request('/api/meta');
+  const employees = meta.data.resources.find((r) => r.key === 'employees');
+  const salaryType = employees.fields.find((f) => f.name === 'salary_type');
+  assert.deepEqual(salaryType.options, ['Monthly', 'Commission', 'Salary + Commission']);
+  const salaryAmount = employees.fields.find((f) => f.name === 'salary_amount');
+  const commissionAmount = employees.fields.find((f) => f.name === 'commission_amount');
+  assert.deepEqual(salaryAmount.showWhen, { field: 'salary_type', in: ['Monthly', 'Salary + Commission'] });
+  assert.deepEqual(commissionAmount.showWhen, { field: 'salary_type', in: ['Commission', 'Salary + Commission'] });
+
+  const daily = await admin.request('/api/employees', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      employee_code: 'EMP-DAILY',
+      first_name: 'Daily',
+      salary_type: 'Daily',
+      salary_amount: 5000,
+    },
+  });
+  assert.equal(daily.status, 422);
+  assert.match(daily.data.fields.salary_type, /configured values/i);
+
+  const commissionOnly = await admin.request('/api/employees', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      employee_code: 'EMP-COMMISSION',
+      first_name: 'Commission',
+      salary_type: 'Commission',
+      salary_amount: 5000,
+      commission_amount: 1200,
+    },
+  });
+  assert.equal(commissionOnly.status, 201, JSON.stringify(commissionOnly.data));
+  assert.equal(commissionOnly.data.salary_type, 'Commission');
+  assert.equal(commissionOnly.data.salary_amount, 0);
+  assert.equal(commissionOnly.data.commission_amount, 1200);
+
+  const monthly = await admin.request('/api/employees', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      employee_code: 'EMP-MONTHLY',
+      first_name: 'Monthly',
+      salary_type: 'Monthly',
+      salary_amount: 9000,
+      commission_amount: 1200,
+    },
+  });
+  assert.equal(monthly.status, 201, JSON.stringify(monthly.data));
+  assert.equal(monthly.data.salary_amount, 9000);
+  assert.equal(monthly.data.commission_amount, 0);
+
+  const combined = await admin.request('/api/employees', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      employee_code: 'EMP-COMBINED',
+      first_name: 'Combined',
+      salary_type: 'Salary + Commission',
+      salary_amount: 9000,
+      commission_amount: 1200,
+    },
+  });
+  assert.equal(combined.status, 201, JSON.stringify(combined.data));
+  assert.equal(combined.data.salary_amount, 9000);
+  assert.equal(combined.data.commission_amount, 1200);
+
+  const switched = await admin.request(`/api/employees/${combined.data.id}`, {
+    method: 'PUT',
+    body: { salary_type: 'Monthly' },
+  });
+  assert.equal(switched.status, 200, JSON.stringify(switched.data));
+  assert.equal(switched.data.salary_amount, 9000);
+  assert.equal(switched.data.commission_amount, 0);
+});
+
 test('customers support a cash flag and bank details', async () => {
   const meta = await admin.request('/api/meta');
   const customers = meta.data.resources.find((r) => r.key === 'customers');

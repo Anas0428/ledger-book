@@ -168,7 +168,7 @@ const EMPLOYEE_FIELDS = [
     name: 'salary_type',
     label: 'Salary type',
     type: 'select',
-    options: ['Monthly', 'Daily', 'Commission', 'Salary + Commission'],
+    options: ['Monthly', 'Commission', 'Salary + Commission'],
     required: true,
     section: 'Salary',
   },
@@ -178,6 +178,7 @@ const EMPLOYEE_FIELDS = [
     type: 'money',
     section: 'Salary',
     permission: 'compensation.read',
+    showWhen: { field: 'salary_type', in: ['Monthly', 'Salary + Commission'] },
   },
   {
     name: 'commission_amount',
@@ -185,6 +186,7 @@ const EMPLOYEE_FIELDS = [
     type: 'money',
     section: 'Salary',
     permission: 'compensation.read',
+    showWhen: { field: 'salary_type', in: ['Commission', 'Salary + Commission'] },
   },
   text('first_name', 'First name', { required: true, max: 120, section: 'Personal & contact' }),
   text('last_name', 'Last name', { max: 120, section: 'Personal & contact' }),
@@ -333,7 +335,7 @@ export const RESOURCES = {
     sortable: ['id', 'employee_code', 'first_name', 'last_name', 'designation', 'created_at'],
     filters: [
       { param: 'city_id', column: 'city_id', type: 'ref', ref: 'cities', label: 'City' },
-      { param: 'salary_type', column: 'salary_type', type: 'select', options: ['Monthly', 'Daily', 'Commission', 'Salary + Commission'], label: 'Salary type' },
+      { param: 'salary_type', column: 'salary_type', type: 'select', options: ['Monthly', 'Commission', 'Salary + Commission'], label: 'Salary type' },
     ],
     unique: [{ field: 'employee_code', label: 'Employee code' }],
   }),
