@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, ScrollRestoration } from 'react-router-dom';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import { MetaProvider } from './context/MetaContext.jsx';
@@ -193,6 +194,7 @@ export default function App() {
     <AuthProvider>
       <ToastProvider>
         <RouterProvider router={router} />
+        <SpeedInsights />
       </ToastProvider>
     </AuthProvider>
   );
