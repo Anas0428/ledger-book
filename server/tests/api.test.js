@@ -80,6 +80,49 @@ test('metadata exposes resources, settings and reference options', async () => {
   assert.ok(cities.data.options.length >= 8);
 });
 
+test('banks use a grouped SBP bank dropdown and reject unknown bank names', async () => {
+  const meta = await admin.request('/api/meta');
+  assert.equal(meta.status, 200);
+  const banks = meta.data.resources.find((r) => r.key === 'banks');
+  const nameField = banks.fields.find((f) => f.name === 'name');
+  assert.equal(nameField.type, 'select');
+  assert.ok(Array.isArray(nameField.options));
+  assert.deepEqual(
+    nameField.optionGroups.flatMap((group) => group.options),
+    nameField.options,
+  );
+  for (const label of ['Commercial Banks', 'Islamic Banks', 'Microfinance Banks', 'Digital Banks']) {
+    assert.ok(nameField.optionGroups.some((group) => group.label === label), `missing ${label} group`);
+  }
+  for (const bank of [
+    'Meezan Bank',
+    'Habib Bank Limited',
+    'Mobilink Microfinance Bank Limited',
+    'Easypaisa Bank Limited',
+  ]) {
+    assert.ok(nameField.options.includes(bank), `missing ${bank}`);
+  }
+  assert.equal(new Set(nameField.options).size, nameField.options.length);
+
+  const invalid = await admin.request('/api/banks', {
+    method: 'POST',
+    body: { name: 'Some Random Bank', type: 'Non Merchant' },
+  });
+  assert.equal(invalid.status, 422);
+  assert.match(invalid.data.fields.name, /configured values/i);
+
+  const created = await admin.request('/api/banks', {
+    method: 'POST',
+    body: { name: 'Easypaisa Bank Limited', type: 'Merchant' },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  assert.equal(created.data.name, 'Easypaisa Bank Limited');
+
+  const seeded = await admin.request('/api/banks?q=Meezan');
+  assert.equal(seeded.status, 200);
+  assert.equal(seeded.data.rows[0].name, 'Meezan Bank');
+});
+
 test('customers support create, search, update, archive and restore', async () => {
   const payload = {
     registration_date: todayInput(),

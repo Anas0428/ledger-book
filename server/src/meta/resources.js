@@ -1,3 +1,5 @@
+import { PAKISTAN_BANKS, PAKISTAN_BANK_GROUPS } from './pakistanBanks.js';
+
 /**
  * Reference lists used by selection controls and inline "Add new" actions.
  * Each reference points at a master table and the column shown to users.
@@ -300,7 +302,18 @@ export const RESOURCES = {
     table: 'banks',
     description: 'Bank master with merchant/non-merchant classification.',
     fields: [
-      text('name', 'Bank name', { required: true, max: 160, section: 'Bank' }),
+      {
+        name: 'name',
+        label: 'Bank name',
+        type: 'select',
+        options: PAKISTAN_BANKS,
+        optionGroups: PAKISTAN_BANK_GROUPS,
+        placeholder: 'Select bank…',
+        default: '',
+        required: true,
+        section: 'Bank',
+        help: 'Choose a bank licensed by the State Bank of Pakistan.',
+      },
       {
         name: 'type',
         label: 'Bank type',

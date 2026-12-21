@@ -45,6 +45,11 @@ function autocompleteFor(field) {
   return AUTOCOMPLETE_BY_NAME[field.name] || 'off';
 }
 
+function selectOptions(field) {
+  if (Array.isArray(field.options) && field.options.length) return field.options.map(String);
+  return (field.optionGroups || []).flatMap((group) => (group.options || []).map(String));
+}
+
 function compileRegex(source, fallback) {
   try {
     return new RegExp(String(source || fallback));
@@ -101,7 +106,7 @@ function validateField(field, raw, settings = {}) {
   } else if (field.type === 'date') {
     if (!isValidDateString(raw)) return `${label} must be a valid date.`;
   } else if (field.type === 'select') {
-    const options = (field.options || []).map(String);
+    const options = selectOptions(field);
     if (options.length && !options.includes(String(raw))) return `${label} must be one of the configured values.`;
   } else if (field.type === 'ref') {
     const n = Number(raw);
@@ -664,14 +669,30 @@ function Field({ field, value, onChange, onBlurValidate, error, disabled, isEdit
   if (type === 'textarea') {
     control = <textarea rows={3} {...common} maxLength={field.max} />;
   } else if (type === 'select') {
-    control = (
-      <select {...common}>
-        {!field.required ? <option value="">Select…</option> : null}
-        {(field.options || []).map((option) => (
+    const options = selectOptions(field);
+    const current = value === null || value === undefined ? '' : String(value);
+    const legacy = current !== '' && !options.includes(current);
+    const placeholder = field.placeholder || 'Select…';
+    const optionList = field.optionGroups?.length
+      ? field.optionGroups.map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {(group.options || []).map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </optgroup>
+        ))
+      : (field.options || []).map((option) => (
           <option key={option} value={option}>
             {option}
           </option>
-        ))}
+        ));
+    control = (
+      <select {...common}>
+        {!field.required || current === '' ? <option value="">{placeholder}</option> : null}
+        {legacy ? <option value={current}>{current}</option> : null}
+        {optionList}
       </select>
     );
   } else if (type === 'ref') {

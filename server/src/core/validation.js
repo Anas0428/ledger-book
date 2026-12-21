@@ -108,7 +108,10 @@ export function validateField(field, raw) {
     }
 
     case 'select': {
-      const options = (field.options || []).map(String);
+      const options = (field.options?.length
+        ? field.options
+        : (field.optionGroups || []).flatMap((group) => group.options || [])
+      ).map(String);
       if (options.length && !options.includes(String(value))) {
         return { error: `${label} must be one of the configured values.` };
       }
