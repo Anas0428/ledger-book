@@ -8,6 +8,15 @@ export function isBlank(value) {
   return value === null || value === undefined || String(value).trim() === '';
 }
 
+/** Conditional field visibility driven by metadata such as showWhen. */
+export function isFieldVisible(field, state = {}) {
+  const condition = field?.showWhen;
+  if (!condition || !condition.field) return true;
+  const actual = state[condition.field];
+  if (typeof condition.equals === 'boolean') return Boolean(actual) === condition.equals;
+  return String(actual ?? '') === String(condition.equals ?? '');
+}
+
 export function cleanText(value) {
   if (value === null || value === undefined) return null;
   const s = String(value).replace(/\r\n/g, '\n').trim();

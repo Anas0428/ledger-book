@@ -169,6 +169,10 @@ CREATE TABLE IF NOT EXISTS customers (
   city_id           INTEGER REFERENCES locations(id),
   country_id        INTEGER REFERENCES locations(id),
   address           TEXT,
+  is_cash           INTEGER NOT NULL DEFAULT 1,
+  bank_name         TEXT,
+  bank_title        TEXT,
+  bank_account_number TEXT,
   notes             TEXT,
   image_path        TEXT,
   active            INTEGER NOT NULL DEFAULT 1,
@@ -228,6 +232,7 @@ CREATE TABLE IF NOT EXISTS employees (
   telephone         TEXT,
   address           TEXT,
   city_id           INTEGER REFERENCES locations(id),
+  bank_name         TEXT,
   bank_title        TEXT,
   bank_account      TEXT,
   image_path        TEXT,
@@ -418,6 +423,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_account_movements_voucher_no
   ON account_movements(lower(trim(voucher_no)))
   WHERE voucher_no IS NOT NULL AND trim(voucher_no) <> '';
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS category_id INTEGER REFERENCES categories(id);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS is_cash INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS bank_name TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS bank_title TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS bank_account_number TEXT;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS bank_name TEXT;
 CREATE INDEX IF NOT EXISTS ix_customers_category ON customers(category_id);
 CREATE INDEX IF NOT EXISTS ix_account_movements_txdate ON account_movements(transaction_date, id);
 CREATE INDEX IF NOT EXISTS ix_account_movements_effective_date

@@ -63,6 +63,16 @@ const text = (name, label, extra = {}) => ({
   max: 250,
   ...extra,
 });
+const bankSelect = (name, label, extra = {}) => ({
+  name,
+  label,
+  type: 'select',
+  options: PAKISTAN_BANKS,
+  optionGroups: PAKISTAN_BANK_GROUPS,
+  placeholder: 'Select bank…',
+  default: '',
+  ...extra,
+});
 
 const CUSTOMER_FIELDS = [
   date('registration_date', 'Registration date', { required: true, section: 'Registration' }),
@@ -93,6 +103,32 @@ const CUSTOMER_FIELDS = [
   text('mobile2', 'Second mobile number', { type: 'phone', max: 40, section: 'Contact' }),
   text('email', 'Email', { type: 'email', max: 200, section: 'Contact' }),
   text('telephone', 'Telephone', { type: 'phone', max: 40, section: 'Contact' }),
+  {
+    name: 'is_cash',
+    label: 'Cash',
+    type: 'boolean',
+    default: false,
+    serverDefault: true,
+    section: 'Bank',
+    help: 'Tick if this customer pays in cash; bank details are not needed.',
+  },
+  bankSelect('bank_name', 'Bank name', {
+    section: 'Bank',
+    required: true,
+    showWhen: { field: 'is_cash', equals: false },
+    help: 'Choose a bank licensed by the State Bank of Pakistan.',
+  }),
+  text('bank_title', 'Bank title', {
+    max: 160,
+    section: 'Bank',
+    showWhen: { field: 'is_cash', equals: false },
+  }),
+  text('bank_account_number', 'Bank account number', {
+    max: 60,
+    section: 'Bank',
+    showWhen: { field: 'is_cash', equals: false },
+    help: 'Stored as text so leading zeroes and non-numeric identifiers are preserved.',
+  }),
   { name: 'sector_id', label: 'Sector', type: 'ref', ref: 'sectors', inline: true, section: 'Location' },
   { name: 'area_id', label: 'Area', type: 'ref', ref: 'areas', inline: true, section: 'Location' },
   { name: 'zone_id', label: 'Zone', type: 'ref', ref: 'zones', inline: true, section: 'Location' },
@@ -113,7 +149,10 @@ const SUPPLIER_FIELDS = [
   text('email', 'Email', { type: 'email', max: 200, section: 'Contact' }),
   text('cnic', 'CNIC', { type: 'cnic', max: 30, section: 'Account' }),
   text('ntn', 'NTN', { type: 'ntn', max: 30, section: 'Account' }),
-  text('bank_name', 'Bank name', { max: 160, section: 'Bank' }),
+  bankSelect('bank_name', 'Bank name', {
+    section: 'Bank',
+    help: 'Choose a bank licensed by the State Bank of Pakistan.',
+  }),
   text('bank_title', 'Bank title', { max: 160, section: 'Bank' }),
   text('bank_account_number', 'Bank account number', { max: 60, section: 'Bank', help: 'Stored as text so leading zeroes and non-numeric identifiers are preserved.' }),
   { name: 'city_id', label: 'City', type: 'ref', ref: 'cities', inline: true, section: 'Location' },
@@ -154,6 +193,10 @@ const EMPLOYEE_FIELDS = [
   text('telephone', 'Telephone', { type: 'phone', max: 40, section: 'Personal & contact' }),
   { name: 'address', label: 'Address', type: 'textarea', max: 1000, section: 'Personal & contact' },
   { name: 'city_id', label: 'City', type: 'ref', ref: 'cities', inline: true, section: 'Personal & contact' },
+  bankSelect('bank_name', 'Bank name', {
+    section: 'Bank',
+    help: 'Choose a bank licensed by the State Bank of Pakistan.',
+  }),
   text('bank_title', 'Bank title', { max: 160, section: 'Bank' }),
   text('bank_account', 'Bank account', { max: 60, section: 'Bank' }),
   { name: 'image_path', label: 'Image', type: 'image', section: 'Media' },
@@ -242,7 +285,7 @@ export const RESOURCES = {
     description: 'Customer master, reports and bulk location maintenance.',
     fields: CUSTOMER_FIELDS,
     listColumns: ['display_name', 'manual_code', 'mobile', 'city_id', 'category_id', 'customer_group_id', 'registration_date'],
-    searchFields: ['first_name', 'last_name', 'account_title', 'manual_code', 'mobile', 'mobile2', 'cnic', 'email'],
+    searchFields: ['first_name', 'last_name', 'account_title', 'manual_code', 'mobile', 'mobile2', 'cnic', 'email', 'bank_name'],
     dateField: 'registration_date',
     sortable: ['id', 'registration_date', 'first_name', 'last_name', 'account_title', 'manual_code', 'mobile', 'created_at'],
     filters: [
@@ -302,18 +345,11 @@ export const RESOURCES = {
     table: 'banks',
     description: 'Bank master with merchant/non-merchant classification.',
     fields: [
-      {
-        name: 'name',
-        label: 'Bank name',
-        type: 'select',
-        options: PAKISTAN_BANKS,
-        optionGroups: PAKISTAN_BANK_GROUPS,
-        placeholder: 'Select bank…',
-        default: '',
+      bankSelect('name', 'Bank name', {
         required: true,
         section: 'Bank',
         help: 'Choose a bank licensed by the State Bank of Pakistan.',
-      },
+      }),
       {
         name: 'type',
         label: 'Bank type',

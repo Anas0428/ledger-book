@@ -1,6 +1,6 @@
 import { getDb, nowIso, todayIso, tx } from '../db/database.js';
 import { getResource, visibleFields, writableFields } from '../meta/resources.js';
-import { validateField, isBlank } from '../core/validation.js';
+import { validateField, isBlank, isFieldVisible } from '../core/validation.js';
 import { recordAudit } from '../core/audit.js';
 import { forbidden, notFound, unprocessable, conflict } from '../core/errors.js';
 import { hasPermission } from '../core/permissions.js';
@@ -224,7 +224,12 @@ export function validatePayload(resource, payload, { user, existing = null }) {
   const data = {};
   const extras = {};
   const errors = {};
-  const fields = fieldMap(resource);
+  const state = {};
+  if (existing) {
+    for (const field of resource.fields) {
+      if (Object.prototype.hasOwnProperty.call(existing, field.name)) state[field.name] = existing[field.name];
+    }
+  }
 
   for (const field of resource.fields) {
     if (field.readOnly) continue;
@@ -236,13 +241,24 @@ export function validatePayload(resource, payload, { user, existing = null }) {
       }
       continue;
     }
+    if (!isFieldVisible(field, state)) {
+      if (existing && !field.virtual) {
+        data[field.name] = field.type === 'boolean' ? 0 : null;
+        state[field.name] = data[field.name];
+      }
+      continue;
+    }
     const provided = Object.prototype.hasOwnProperty.call(payload, field.name);
     if (!provided) {
       if (existing) continue;
-      if (field.default !== undefined) {
-        const checked = validateField(field, field.default);
+      const fallback = field.serverDefault !== undefined ? field.serverDefault : field.default;
+      if (fallback !== undefined) {
+        const checked = validateField(field, fallback);
         if (checked.error) errors[field.name] = checked.error;
-        else data[field.name] = checked.value;
+        else {
+          data[field.name] = checked.value;
+          state[field.name] = checked.value;
+        }
         continue;
       }
       if (field.required) {
@@ -250,13 +266,29 @@ export function validatePayload(resource, payload, { user, existing = null }) {
         if (checked.error) errors[field.name] = checked.error;
         continue;
       }
-      if (field.type === 'boolean') data[field.name] = 0;
+      if (field.type === 'boolean') {
+        data[field.name] = 0;
+        state[field.name] = 0;
+      }
       continue;
     }
-    const checked = validateField(field, payload[field.name]);
+    let checked = validateField(field, payload[field.name]);
+    if (
+      checked.error &&
+      field.type === 'select' &&
+      existing &&
+      !isBlank(existing[field.name]) &&
+      String(existing[field.name]) === String(payload[field.name] ?? '').trim()
+    ) {
+      // Preserve legacy free-text values on existing records until the user picks a new option.
+      checked = { value: String(existing[field.name]) };
+    }
     if (checked.error) errors[field.name] = checked.error;
     else if (field.virtual) extras[field.name] = checked.value;
-    else data[field.name] = checked.value;
+    else {
+      data[field.name] = checked.value;
+      state[field.name] = checked.value;
+    }
   }
 
   for (const [name, value] of Object.entries(resource.force || {})) {

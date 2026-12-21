@@ -123,6 +123,123 @@ test('banks use a grouped SBP bank dropdown and reject unknown bank names', asyn
   assert.equal(seeded.data.rows[0].name, 'Meezan Bank');
 });
 
+test('supplier and employee bank fields use the SBP bank dropdown', async () => {
+  const meta = await admin.request('/api/meta');
+  assert.equal(meta.status, 200);
+  const suppliers = meta.data.resources.find((r) => r.key === 'suppliers');
+  const supplierBank = suppliers.fields.find((f) => f.name === 'bank_name');
+  assert.equal(supplierBank.type, 'select');
+  assert.ok(supplierBank.options.includes('Meezan Bank'));
+  assert.ok(supplierBank.optionGroups.some((group) => group.label === 'Digital Banks'));
+  const employees = meta.data.resources.find((r) => r.key === 'employees');
+  const employeeBank = employees.fields.find((f) => f.name === 'bank_name');
+  assert.equal(employeeBank.type, 'select');
+  assert.ok(employeeBank.options.includes('Meezan Bank'));
+
+  const invalidSupplier = await admin.request('/api/suppliers', {
+    method: 'POST',
+    body: { first_name: 'Bad', mobile: '03001234567', bank_name: 'Random Bank' },
+  });
+  assert.equal(invalidSupplier.status, 422);
+  assert.match(invalidSupplier.data.fields.bank_name, /configured values/i);
+
+  const supplier = await admin.request('/api/suppliers', {
+    method: 'POST',
+    body: {
+      account_title: 'Bank Supplier',
+      first_name: 'Bank',
+      mobile: '03001234567',
+      bank_name: 'Meezan Bank',
+      bank_title: 'Bank Supplier',
+      bank_account_number: '00123',
+    },
+  });
+  assert.equal(supplier.status, 201, JSON.stringify(supplier.data));
+  assert.equal(supplier.data.bank_name, 'Meezan Bank');
+
+  const invalidEmployee = await admin.request('/api/employees', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      employee_code: 'EMP-BAD-BANK',
+      first_name: 'Bad',
+      salary_type: 'Monthly',
+      bank_name: 'Random Bank',
+    },
+  });
+  assert.equal(invalidEmployee.status, 422);
+  assert.match(invalidEmployee.data.fields.bank_name, /configured values/i);
+
+  const employee = await admin.request('/api/employees', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      employee_code: 'EMP-BANK',
+      first_name: 'Bank',
+      salary_type: 'Monthly',
+      bank_name: 'Meezan Bank',
+      bank_title: 'Bank Employee',
+      bank_account: '00123',
+    },
+  });
+  assert.equal(employee.status, 201, JSON.stringify(employee.data));
+  assert.equal(employee.data.bank_name, 'Meezan Bank');
+});
+
+test('customers support a cash flag and bank details', async () => {
+  const meta = await admin.request('/api/meta');
+  const customers = meta.data.resources.find((r) => r.key === 'customers');
+  assert.equal(customers.fields.find((f) => f.name === 'is_cash').type, 'boolean');
+  const bankField = customers.fields.find((f) => f.name === 'bank_name');
+  assert.equal(bankField.type, 'select');
+  assert.ok(bankField.options.includes('Meezan Bank'));
+  assert.equal(bankField.required, true);
+  assert.deepEqual(bankField.showWhen, { field: 'is_cash', equals: false });
+  assert.ok(customers.fields.some((f) => f.name === 'bank_title' && f.type === 'text'));
+  assert.ok(customers.fields.some((f) => f.name === 'bank_account_number' && f.type === 'text'));
+
+  const missingBank = await admin.request('/api/customers', {
+    method: 'POST',
+    body: { registration_date: todayInput(), first_name: 'NoBank', mobile: '03001234568', is_cash: false },
+  });
+  assert.equal(missingBank.status, 422);
+  assert.match(missingBank.data.fields.bank_name, /required/i);
+
+  const cashCustomer = await admin.request('/api/customers', {
+    method: 'POST',
+    body: { registration_date: todayInput(), first_name: 'Cash', mobile: '03001234569', is_cash: true },
+  });
+  assert.equal(cashCustomer.status, 201, JSON.stringify(cashCustomer.data));
+  assert.equal(cashCustomer.data.is_cash, true);
+  assert.equal(cashCustomer.data.bank_name, null);
+
+  const bankCustomer = await admin.request('/api/customers', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      first_name: 'Bank',
+      mobile: '03001234570',
+      is_cash: false,
+      bank_name: 'Meezan Bank',
+      bank_title: 'Bank Customer',
+      bank_account_number: 'PK36MEZN0003',
+    },
+  });
+  assert.equal(bankCustomer.status, 201, JSON.stringify(bankCustomer.data));
+  assert.equal(bankCustomer.data.is_cash, false);
+  assert.equal(bankCustomer.data.bank_name, 'Meezan Bank');
+  assert.equal(bankCustomer.data.bank_account_number, 'PK36MEZN0003');
+
+  const switchedToCash = await admin.request(`/api/customers/${bankCustomer.data.id}`, {
+    method: 'PUT',
+    body: { is_cash: true },
+  });
+  assert.equal(switchedToCash.status, 200, JSON.stringify(switchedToCash.data));
+  assert.equal(switchedToCash.data.is_cash, true);
+  assert.equal(switchedToCash.data.bank_name, null);
+  assert.equal(switchedToCash.data.bank_account_number, null);
+});
+
 test('customers support create, search, update, archive and restore', async () => {
   const payload = {
     registration_date: todayInput(),

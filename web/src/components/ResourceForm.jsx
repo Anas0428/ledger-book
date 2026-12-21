@@ -45,6 +45,14 @@ function autocompleteFor(field) {
   return AUTOCOMPLETE_BY_NAME[field.name] || 'off';
 }
 
+function isFieldVisible(field, values) {
+  const condition = field?.showWhen;
+  if (!condition || !condition.field) return true;
+  const actual = values[condition.field];
+  if (typeof condition.equals === 'boolean') return Boolean(actual) === condition.equals;
+  return String(actual ?? '') === String(condition.equals ?? '');
+}
+
 function selectOptions(field) {
   if (Array.isArray(field.options) && field.options.length) return field.options.map(String);
   return (field.optionGroups || []).flatMap((group) => (group.options || []).map(String));
@@ -293,6 +301,7 @@ export default function ResourceForm({
 
   function onBlurValidate(field) {
     if (field.readOnly) return;
+    if (!isFieldVisible(field, values)) return;
     const message = validateField(field, values[field.name], settings);
     setErrors((current) => {
       if (message) {
@@ -311,6 +320,7 @@ export default function ResourceForm({
     for (const field of resource.fields) {
       if (field.readOnly) continue;
       if (isEdit && field.createOnly) continue;
+      if (!isFieldVisible(field, values)) continue;
       const message = validateField(field, values[field.name], settings);
       if (message) next[field.name] = message;
     }
@@ -325,6 +335,7 @@ export default function ResourceForm({
     for (const field of resource.fields) {
       if (field.readOnly) continue;
       if (isEdit && field.createOnly) continue;
+      if (!isFieldVisible(field, values)) continue;
       if (!(field.name in values)) continue;
       let value = values[field.name];
       if (value === '') value = null;
@@ -499,25 +510,29 @@ export default function ResourceForm({
       ) : null}
 
       <form id="resource-form" onSubmit={(e) => submit(e, 'save')} autoComplete="off" noValidate>
-        {sections.map((section) => (
-          <section className="form-card" key={section.name}>
-            <h2>{section.name}</h2>
-            <div className="form-grid">
-              {section.fields.map((field) => (
-                <Field
-                  key={field.name}
-                  field={field}
-                  value={values[field.name]}
-                  onChange={(value) => setField(field.name, value)}
-                  onBlurValidate={() => onBlurValidate(field)}
-                  error={errors[field.name]}
-                  disabled={!canWrite || field.readOnly || saving}
-                  isEdit={isEdit}
-                />
-              ))}
-            </div>
-          </section>
-        ))}
+        {sections.map((section) => {
+          const visibleFields = section.fields.filter((field) => isFieldVisible(field, values));
+          if (!visibleFields.length) return null;
+          return (
+            <section className="form-card" key={section.name}>
+              <h2>{section.name}</h2>
+              <div className="form-grid">
+                {visibleFields.map((field) => (
+                  <Field
+                    key={field.name}
+                    field={field}
+                    value={values[field.name]}
+                    onChange={(value) => setField(field.name, value)}
+                    onBlurValidate={() => onBlurValidate(field)}
+                    error={errors[field.name]}
+                    disabled={!canWrite || field.readOnly || saving}
+                    isEdit={isEdit}
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        })}
 
         {resourceKey === 'items' ? (
           <section className="form-card">
@@ -716,6 +731,7 @@ function Field({ field, value, onChange, onBlurValidate, error, disabled, isEdit
       <label className="switch-row">
         <input
           id={labelId}
+          name={field.name}
           type="checkbox"
           checked={Boolean(value)}
           disabled={disabled}
