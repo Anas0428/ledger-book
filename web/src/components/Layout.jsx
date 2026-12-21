@@ -35,6 +35,7 @@ import { api, fileUrl } from '../api.js';
 import { initials } from '../utils.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { prefersReducedMotion } from '../hooks/useReducedMotion.js';
+import { useSlowApi } from '../hooks/useSlowApi.js';
 import { PageSkeleton } from './Loading.jsx';
 import { IconSwap } from './IconSwap.jsx';
 
@@ -431,6 +432,7 @@ export default function Layout() {
   const { user, logout, has } = useAuth();
   const { company, shortcuts, refreshShortcuts } = useMeta();
   const { notify } = useToast();
+  const slowApi = useSlowApi();
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -617,6 +619,20 @@ export default function Layout() {
             </div>
           </div>
         </header>
+
+        {slowApi ? (
+          <div className="wake-banner" role="status" aria-live="polite">
+            <span className="wake-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+            <span>
+              <strong>Waking the database…</strong> first load can take a few seconds. Your page will
+              appear automatically.
+            </span>
+          </div>
+        ) : null}
 
         <main className="content">
           <Suspense fallback={<PageSkeleton />}>

@@ -11,7 +11,9 @@ export class ApiError extends Error {
 
 const inflight = new Map();
 const getCache = new Map();
-const DEFAULT_TIMEOUT = 15_000;
+const DEFAULT_TIMEOUT = 50_000;
+const DEFAULT_RETRY_WINDOW = 180_000;
+const RETRY_DELAYS = [500, 1000, 2000, 3000, 4000, 5000];
 
 export function clearApiCache() {
   getCache.clear();
@@ -21,6 +23,62 @@ export function clearApiCache() {
 if (typeof window !== 'undefined') {
   window.addEventListener('lb:unauthorized', clearApiCache);
 }
+
+/* --------------------------------------------------- slow request tracking */
+
+let slowRequests = 0;
+
+function emitSlowState() {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent('lb:api-slow', { detail: { slow: slowRequests > 0, pending: slowRequests } }),
+  );
+}
+
+function trackSlowRequest(delay = 1800) {
+  if (typeof window === 'undefined') return () => {};
+  let flagged = false;
+  const timer = setTimeout(() => {
+    flagged = true;
+    slowRequests += 1;
+    emitSlowState();
+  }, delay);
+  return () => {
+    clearTimeout(timer);
+    if (flagged) {
+      flagged = false;
+      slowRequests = Math.max(0, slowRequests - 1);
+      emitSlowState();
+    }
+  };
+}
+
+function abortError(reason) {
+  if (reason && reason.name === 'AbortError') return reason;
+  const error = new Error('The operation was aborted.');
+  error.name = 'AbortError';
+  return error;
+}
+
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError(signal.reason));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortError(signal.reason));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/* --------------------------------------------------------------- transport */
 
 async function request(path, { method = 'GET', body, headers = {}, raw = false, signal } = {}) {
   const options = {
@@ -44,7 +102,7 @@ async function request(path, { method = 'GET', body, headers = {}, raw = false, 
     res = await fetch(`${BASE}${path}`, options);
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new ApiError('Cannot reach the local application service.', 0);
+    throw new ApiError('Cannot reach the local application service.', 0, null, 'network');
   }
 
   if (res.status === 401) {
@@ -59,7 +117,12 @@ async function request(path, { method = 'GET', body, headers = {}, raw = false, 
       } catch {
         /* ignore */
       }
-      throw new ApiError(payload?.error || `Request failed (${res.status})`, res.status, payload?.fields);
+      throw new ApiError(
+        payload?.error || `Request failed (${res.status})`,
+        res.status,
+        payload?.fields,
+        payload?.code || null,
+      );
     }
     return res;
   }
@@ -76,7 +139,12 @@ async function request(path, { method = 'GET', body, headers = {}, raw = false, 
     payload = await res.text();
   }
   if (!res.ok) {
-    throw new ApiError(payload?.error || `Request failed (${res.status})`, res.status, payload?.fields);
+    throw new ApiError(
+      payload?.error || `Request failed (${res.status})`,
+      res.status,
+      payload?.fields,
+      payload?.code || null,
+    );
   }
   return payload;
 }
@@ -95,7 +163,7 @@ async function requestWithTimeout(path, { timeout = DEFAULT_TIMEOUT, signal, ...
     return await request(path, { ...options, signal: controller.signal });
   } catch (error) {
     if (timedOut) {
-      throw new ApiError('The request timed out. Check the connection and try again.', 0, null, 'timeout');
+      throw new ApiError('Still waiting for the database to respond.', 0, null, 'timeout');
     }
     throw error;
   } finally {
@@ -104,12 +172,57 @@ async function requestWithTimeout(path, { timeout = DEFAULT_TIMEOUT, signal, ...
   }
 }
 
+function isRetryableError(error) {
+  if (!error) return false;
+  if (error.name === 'AbortError') return false;
+  if (!error.status) return true;
+  if (error.code === 'db_starting' || error.code === 'timeout' || error.code === 'network') return true;
+  return error.status === 502 || error.status === 503 || error.status === 504;
+}
+
+async function requestWithRetry(
+  path,
+  { timeout = DEFAULT_TIMEOUT, signal, retry = false, retryWindow = DEFAULT_RETRY_WINDOW, ...options },
+) {
+  const method = String(options.method || 'GET').toUpperCase();
+  const canRetry = method === 'GET' || retry;
+  const startedAt = Date.now();
+  const stopSlow = trackSlowRequest();
+  let attempt = 0;
+
+  try {
+    for (;;) {
+      try {
+        return await requestWithTimeout(path, { timeout, signal, ...options, method });
+      } catch (error) {
+        if (error?.name === 'AbortError' || signal?.aborted) throw error;
+        if (!canRetry || !isRetryableError(error)) throw error;
+
+        const elapsed = Date.now() - startedAt;
+        const delay = RETRY_DELAYS[Math.min(attempt, RETRY_DELAYS.length - 1)];
+        if (elapsed + delay >= retryWindow) {
+          throw new ApiError(
+            'The database is still starting up. Please try again in a moment.',
+            0,
+            null,
+            'db_timeout',
+          );
+        }
+        attempt += 1;
+        await sleep(delay, signal);
+      }
+    }
+  } finally {
+    stopSlow();
+  }
+}
+
 export function api(path, options = {}) {
   const method = String(options.method || 'GET').toUpperCase();
-  const { ttl = 0, timeout = DEFAULT_TIMEOUT, signal, ...rest } = options;
+  const { ttl = 0, timeout = DEFAULT_TIMEOUT, signal, retry = false, retryWindow, ...rest } = options;
 
   if (method !== 'GET' || rest.raw) {
-    return requestWithTimeout(path, { ...rest, method, timeout, signal }).then((result) => {
+    return requestWithRetry(path, { ...rest, method, timeout, signal, retry, retryWindow }).then((result) => {
       if (method !== 'GET') clearApiCache();
       return result;
     });
@@ -120,7 +233,7 @@ export function api(path, options = {}) {
 
   if (!signal && inflight.has(path)) return inflight.get(path);
 
-  const promise = requestWithTimeout(path, { ...rest, method, timeout, signal })
+  const promise = requestWithRetry(path, { ...rest, method, timeout, signal, retry, retryWindow })
     .then((data) => {
       if (ttl > 0) getCache.set(path, { data, expiresAt: Date.now() + ttl });
       return data;
@@ -134,7 +247,7 @@ export function api(path, options = {}) {
 }
 
 export function apiForm(path, formData, method = 'POST') {
-  return api(path, { method, body: formData, timeout: 60_000 });
+  return api(path, { method, body: formData, timeout: 120_000 });
 }
 
 export function queryString(params = {}) {
@@ -148,7 +261,13 @@ export function queryString(params = {}) {
 }
 
 export async function download(path, fallbackName = 'export') {
-  const res = await requestWithTimeout(path, { raw: true, timeout: 60_000 });
+  const res = await requestWithRetry(path, {
+    raw: true,
+    method: 'GET',
+    timeout: 120_000,
+    retry: true,
+    retryWindow: 180_000,
+  });
   const blob = await res.blob();
   const disposition = res.headers.get('content-disposition') || '';
   const match = disposition.match(/filename="?([^";]+)"?/i);

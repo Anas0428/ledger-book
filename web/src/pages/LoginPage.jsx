@@ -2,19 +2,30 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, Eye, EyeOff, Lock, ShieldCheck, WifiOff, Database, AlertCircle, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import BootScreen from '../components/BootScreen.jsx';
 
 export default function LoginPage() {
-  const { user, login } = useAuth();
+  const { user, login, checking, bootError, bootSlow, retryBoot } = useAuth();
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
 
   useEffect(() => {
     if (user) navigate('/', { replace: true });
   }, [user, navigate]);
+
+  useEffect(() => {
+    if (!busy) {
+      setSlow(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setSlow(true), 1800);
+    return () => clearTimeout(timer);
+  }, [busy]);
 
   async function submit(event) {
     event.preventDefault();
@@ -29,6 +40,10 @@ export default function LoginPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (checking || bootError) {
+    return <BootScreen slow={bootSlow} error={bootError} onRetry={retryBoot} />;
   }
 
   return (
@@ -114,10 +129,24 @@ export default function LoginPage() {
             </div>
           </label>
 
-          <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-            {busy ? <Loader2 size={17} className="spin" /> : <Lock size={17} />}
-            {busy ? 'Signing in…' : 'Sign in'}
+          <button type="submit" className={`btn btn-primary btn-block save-btn ${busy ? 'is-busy' : ''}`} disabled={busy}>
+            {busy ? <Loader2 size={17} className="spin" aria-hidden="true" /> : <Lock size={17} aria-hidden="true" />}
+            {busy ? (slow ? 'Waking database…' : 'Signing in…') : 'Sign in'}
+            {busy ? <span className="save-progress" aria-hidden="true" /> : null}
           </button>
+
+          {busy && slow ? (
+            <div className="login-wake" role="status" aria-live="polite">
+              <span className="wake-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+              <span>
+                <strong>Waking the database…</strong> signing you in automatically as soon as it is ready.
+              </span>
+            </div>
+          ) : null}
 
           <div className="login-hint">
             <strong>First run</strong>

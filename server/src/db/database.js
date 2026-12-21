@@ -12,6 +12,44 @@ types.setTypeParser(20, (value) => (value === null ? null : Number(value)));
 const als = new AsyncLocalStorage();
 let pool = null;
 
+// Errors that usually mean the database is still waking up or briefly
+// unreachable. The API reports these as retryable so the client can keep the
+// loading state on screen instead of flashing an error.
+const TRANSIENT_DB_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EPIPE',
+  '08000',
+  '08001',
+  '08003',
+  '08006',
+  '57P01',
+  '57P02',
+  '57P03',
+  '53300',
+  '57014',
+]);
+
+export function isTransientDbError(error) {
+  if (!error) return false;
+  if (error.code && TRANSIENT_DB_CODES.has(String(error.code))) return true;
+  const message = String(error.message || '').toLowerCase();
+  return (
+    message.includes('timeout exceeded when trying to connect') ||
+    message.includes('connection timeout') ||
+    message.includes('connection terminated') ||
+    message.includes('connection refused') ||
+    message.includes('starting up') ||
+    message.includes('too many clients') ||
+    message.includes('too many connections') ||
+    message.includes('statement timeout')
+  );
+}
+
 function connectionString() {
   return process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || null;
 }
@@ -31,9 +69,11 @@ export function getPool() {
       ssl: local ? false : { rejectUnauthorized: false },
       max: Number(process.env.PGPOOL_MAX || 5),
       idleTimeoutMillis: 10_000,
-      connectionTimeoutMillis: 5_000,
-      statement_timeout: 15_000,
-      idle_in_transaction_session_timeout: 10_000,
+      // Hosted databases can be suspended between requests. Give them time to
+      // wake up instead of failing the first query after a few seconds.
+      connectionTimeoutMillis: Number(process.env.PG_CONNECT_TIMEOUT_MS || 25_000),
+      statement_timeout: Number(process.env.PG_STATEMENT_TIMEOUT_MS || 40_000),
+      idle_in_transaction_session_timeout: 20_000,
       application_name: 'gtex',
       allowExitOnIdle: true,
     });

@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import { MetaProvider } from './context/MetaContext.jsx';
 import Layout from './components/Layout.jsx';
-import { PageSkeleton } from './components/Loading.jsx';
+import BootScreen from './components/BootScreen.jsx';
 
 // Login stays eager so the first screen paints without an extra chunk request.
 import LoginPage from './pages/LoginPage.jsx';
@@ -44,16 +44,9 @@ const AccessDeniedPage = lazyNamed(() => import('./pages/ErrorPages.jsx'), 'Acce
 const NotFoundPage = lazyNamed(() => import('./pages/ErrorPages.jsx'), 'NotFoundPage');
 
 function ProtectedRoute() {
-  const { user, checking } = useAuth();
-  if (checking) {
-    return (
-      <div className="app-boot">
-        <PageSkeleton withHeader={false} />
-        <span className="sr-only" role="status">
-          Starting GTEX…
-        </span>
-      </div>
-    );
+  const { user, checking, bootError, bootSlow, retryBoot } = useAuth();
+  if (checking || bootError) {
+    return <BootScreen slow={bootSlow} error={bootError} onRetry={retryBoot} />;
   }
   if (!user) return <Navigate to="/login" replace />;
   return <Outlet />;

@@ -1,10 +1,18 @@
 import { Loader2 } from 'lucide-react';
 
-export function Spinner({ label = 'Loading…' }) {
+export function Spinner({ label = 'Loading…', hint = 'Syncing the latest records…' }) {
   return (
     <div className="loading-block" role="status" aria-live="polite">
-      <Loader2 size={20} className="spin" aria-hidden="true" />
-      <span>{label}</span>
+      <span className="loader-orbit" aria-hidden="true">
+        <span className="loader-ring" />
+        <span className="loader-core">
+          <Loader2 size={18} className="spin" />
+        </span>
+      </span>
+      <span className="loading-copy">
+        <strong>{label}</strong>
+        <small>{hint}</small>
+      </span>
     </div>
   );
 }
