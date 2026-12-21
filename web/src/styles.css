@@ -5042,3 +5042,272 @@ input[inputmode='numeric'],
     opacity: 0.7;
   }
 }
+
+/* ======================================================================
+   Phone card tables — every list becomes readable cards without sideways
+   scrolling. Column labels are added to <td> elements by useMobileTableLabels.
+   ====================================================================== */
+
+@media (max-width: 720px) {
+  .table-scroll,
+  .compact-scroll {
+    max-inline-size: 100%;
+    overflow-x: visible;
+  }
+
+  .compact-scroll {
+    max-height: none;
+  }
+
+  .data-table,
+  .data-table.compact,
+  .data-table.audit-events {
+    display: block;
+    inline-size: 100%;
+    min-inline-size: 0;
+    border-collapse: separate;
+    font-size: 13px;
+  }
+
+  .data-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .data-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .data-table tbody tr {
+    display: flex;
+    flex-direction: column;
+    padding: 4px 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: var(--shadow-sm);
+    transition: border-color var(--dur-fast), box-shadow var(--dur-fast), transform var(--dur-fast);
+  }
+
+  .data-table tbody tr.clickable-row:active {
+    transform: scale(0.995);
+    border-color: color-mix(in srgb, var(--primary) 42%, var(--line));
+  }
+
+  .data-table tbody tr:hover,
+  :root[data-theme='dark'] .data-table tbody tr:hover {
+    background: var(--surface);
+  }
+
+  .data-table tbody td,
+  .data-table.compact tbody td {
+    display: grid;
+    grid-template-columns: minmax(84px, 34%) minmax(0, 1fr);
+    gap: 2px 12px;
+    align-items: start;
+    padding: 9px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    text-align: left;
+    white-space: normal;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  .data-table tbody td:last-child {
+    border-bottom: 0;
+  }
+
+  .data-table tbody td::before {
+    content: attr(data-label);
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 750;
+    letter-spacing: 0.07em;
+    line-height: 1.55;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .data-table tbody td > * {
+    grid-column: 2;
+    min-inline-size: 0;
+    justify-self: start;
+  }
+
+  .data-table tbody td.num {
+    white-space: normal;
+  }
+
+  .data-table tbody td.num > * {
+    justify-self: end;
+  }
+
+  /* Cells without a label (actions, expand buttons, messages) use the full row. */
+  .data-table tbody td[data-label=''],
+  .data-table tbody td:not([data-label]) {
+    display: block;
+    inline-size: auto;
+    width: auto;
+    padding: 10px 0;
+    text-align: left;
+  }
+
+  .data-table tbody td[data-label='']::before,
+  .data-table tbody td:not([data-label])::before {
+    display: none;
+  }
+
+  .data-table tbody td.actions-col,
+  .data-table tbody td.expand-cell,
+  .data-table tbody td[data-label=''].num {
+    width: auto;
+    text-align: right;
+  }
+
+  .data-table tbody td.expand-cell {
+    padding: 8px 0 2px;
+    border-bottom: 0;
+    text-align: left;
+  }
+
+  .data-table tbody td.expand-cell + td {
+    padding-top: 4px;
+  }
+
+  .data-table tbody td .row-actions,
+  .data-table tbody td .header-buttons {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .data-table tbody td.actions-col > .row-actions {
+    inline-size: 100%;
+  }
+
+  .data-table tbody td .header-buttons {
+    display: flex;
+  }
+
+  .data-table tbody td[data-empty='true'] {
+    display: none;
+  }
+
+  .data-table tbody td input:not([type='checkbox']),
+  .data-table tbody td select,
+  .data-table tbody td textarea {
+    inline-size: 100%;
+    max-inline-size: 100%;
+  }
+
+  .data-table tbody td input:not([type='checkbox']),
+  .data-table tbody td select {
+    font-size: 16px;
+  }
+
+  .data-table tbody td input[type='checkbox'] {
+    justify-self: start;
+  }
+
+  .data-table tbody td .truncate {
+    max-inline-size: none;
+    white-space: normal;
+  }
+
+  /* Expanded audit detail rows attach to the card above them. */
+  .data-table.audit-events tbody tr.audit-expand {
+    margin-top: -5px;
+    padding: 0;
+    background: var(--surface-soft);
+    border-style: dashed;
+    box-shadow: none;
+  }
+
+  .data-table tbody tr.audit-expand > td,
+  .data-table tbody tr.audit-expand > td:not([data-label]) {
+    display: block;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .data-table tbody tr.audit-expand > td:first-child {
+    display: none;
+  }
+
+  .audit-expand-body {
+    padding: 12px;
+  }
+
+  .audit-events .truncate {
+    max-inline-size: none;
+  }
+
+  /* Keep pagination inside the card on narrow screens. */
+  .pagination {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
+    padding: 12px;
+  }
+
+  .pagination-info {
+    text-align: center;
+  }
+
+  .pagination-controls {
+    justify-content: center;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .pagination-controls .icon-btn {
+    inline-size: 34px;
+    block-size: 34px;
+    min-inline-size: 34px;
+    min-block-size: 34px;
+  }
+
+  .page-indicator {
+    min-inline-size: 40px;
+    padding-inline: 2px;
+  }
+
+  .fab {
+    display: grid;
+    right: 18px;
+    bottom: 18px;
+  }
+
+  .fab:active {
+    transform: scale(0.94);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .data-table tbody tr,
+  .fab {
+    transition: none;
+  }
+
+  .data-table tbody tr.clickable-row:active,
+  .fab:active {
+    transform: none;
+  }
+}

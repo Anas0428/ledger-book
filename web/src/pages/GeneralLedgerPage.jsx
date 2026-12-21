@@ -252,6 +252,14 @@ export default function GeneralLedgerPage() {
   const canExport = has('ledger.export');
 
   useEffect(() => {
+    const onCreate = () => {
+      if (canWrite) setVoucherModal({});
+    };
+    window.addEventListener('lb:quick-create', onCreate);
+    return () => window.removeEventListener('lb:quick-create', onCreate);
+  }, [canWrite]);
+
+  useEffect(() => {
     let active = true;
     api('/ledger/accounts')
       .then((result) => active && setAccounts(result.rows || []))

@@ -131,6 +131,14 @@ function TradeListPage({ docType }) {
 
   const canWrite = has(meta.writePerm);
 
+  useEffect(() => {
+    const onCreate = () => {
+      if (canWrite) setCreating(true);
+    };
+    window.addEventListener('lb:quick-create', onCreate);
+    return () => window.removeEventListener('lb:quick-create', onCreate);
+  }, [canWrite]);
+
   return (
     <div>
       <PageHeader

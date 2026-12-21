@@ -36,6 +36,7 @@ import { initials } from '../utils.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { prefersReducedMotion } from '../hooks/useReducedMotion.js';
 import { useSlowApi } from '../hooks/useSlowApi.js';
+import { useMobileTableLabels } from '../hooks/useMobileTableLabels.js';
 import { PageSkeleton } from './Loading.jsx';
 import { IconSwap } from './IconSwap.jsx';
 
@@ -109,6 +110,48 @@ const TITLES = {
   '/zones': 'Zones',
   '/cities': 'Cities',
   '/countries': 'Countries',
+};
+
+// The floating action button follows the section the user is currently in.
+// Entries with `to` navigate to a dedicated create page; entries with `event`
+// open the create dialog on pages that create records in a modal/inline form.
+const QUICK_CREATE = {
+  '/customers': { to: '/customers/new', label: 'New customer', permission: 'masters.write' },
+  '/suppliers': { to: '/suppliers/new', label: 'New supplier', permission: 'masters.write' },
+  '/employees': { to: '/employees/new', label: 'New employee', permission: 'masters.write' },
+  '/items': { to: '/items/new', label: 'New item', permission: 'masters.write' },
+  '/reports/customers': { to: '/reports/customers/new', label: 'New customer', permission: 'masters.write' },
+  '/reports/suppliers': { to: '/reports/suppliers/new', label: 'New supplier', permission: 'masters.write' },
+  '/reports/items': { to: '/items/new', label: 'New item', permission: 'masters.write' },
+  '/banks': { to: '/banks/new', label: 'New bank', permission: 'masters.write' },
+  '/categories': { to: '/categories/new', label: 'New category', permission: 'masters.write' },
+  '/measures': { to: '/measures/new', label: 'New measure', permission: 'masters.write' },
+  '/brands': { to: '/brands/new', label: 'New brand', permission: 'masters.write' },
+  '/customer-groups': { to: '/customer-groups/new', label: 'New customer group', permission: 'masters.write' },
+  '/supplier-groups': { to: '/supplier-groups/new', label: 'New supplier group', permission: 'masters.write' },
+  '/sectors': { to: '/sectors/new', label: 'New sector', permission: 'masters.write' },
+  '/areas': { to: '/areas/new', label: 'New area', permission: 'masters.write' },
+  '/zones': { to: '/zones/new', label: 'New zone', permission: 'masters.write' },
+  '/cities': { to: '/cities/new', label: 'New city', permission: 'masters.write' },
+  '/countries': { to: '/countries/new', label: 'New country', permission: 'masters.write' },
+  '/shortcuts': { to: '/shortcuts/new', label: 'New shortcut', permission: 'shortcuts.write' },
+  '/accounts': { to: '/accounts/new', label: 'New account', permission: 'accounts.write' },
+  '/expense-accounts': { to: '/expense-accounts/new', label: 'New expense account', permission: 'accounts.write' },
+  '/expense-accounts-management': {
+    to: '/expense-accounts/new',
+    label: 'New expense account',
+    permission: 'accounts.write',
+  },
+  '/shareholders-accounts': {
+    to: '/shareholders-accounts/new',
+    label: 'New shareholder account',
+    permission: 'accounts.write',
+  },
+  '/sales': { event: 'lb:quick-create', label: 'New sale', permission: 'sales.write' },
+  '/purchases': { event: 'lb:quick-create', label: 'New purchase', permission: 'purchases.write' },
+  '/stock-audits': { event: 'lb:quick-create', label: 'Start stock audit', permission: 'stock.create' },
+  '/general-ledger': { event: 'lb:quick-create', label: 'New voucher', permission: 'accounts.write' },
+  '/users': { to: '/users/new', label: 'New user', adminOnly: true },
 };
 
 function pageTitle(pathname) {
@@ -433,12 +476,18 @@ export default function Layout() {
   const { company, shortcuts, refreshShortcuts } = useMeta();
   const { notify } = useToast();
   const slowApi = useSlowApi();
+  useMobileTableLabels();
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menu, setMenu] = useState(null);
   const shortcutTriggerRef = useRef(null);
   const userTriggerRef = useRef(null);
+
+  const quickCreate = QUICK_CREATE[location.pathname];
+  const canQuickCreate =
+    quickCreate &&
+    (quickCreate.adminOnly ? user?.role === 'admin' : !quickCreate.permission || has(quickCreate.permission));
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -646,9 +695,23 @@ export default function Layout() {
         </footer>
       </div>
 
-      <Link to="/customers/new" className="fab" title="New customer" aria-label="New customer">
-        <Plus size={22} aria-hidden="true" />
-      </Link>
+      {canQuickCreate ? (
+        quickCreate.to ? (
+          <Link to={quickCreate.to} className="fab" title={quickCreate.label} aria-label={quickCreate.label}>
+            <Plus size={22} aria-hidden="true" />
+          </Link>
+        ) : (
+          <button
+            type="button"
+            className="fab"
+            title={quickCreate.label}
+            aria-label={quickCreate.label}
+            onClick={() => window.dispatchEvent(new CustomEvent(quickCreate.event))}
+          >
+            <Plus size={22} aria-hidden="true" />
+          </button>
+        )
+      ) : null}
     </div>
   );
 }

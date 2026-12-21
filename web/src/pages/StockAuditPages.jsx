@@ -49,6 +49,16 @@ export default function StockAuditsPage() {
     };
   }, [reload]);
 
+  const canCreate = has('stock.create');
+
+  useEffect(() => {
+    const onCreate = () => {
+      if (canCreate) setCreating(true);
+    };
+    window.addEventListener('lb:quick-create', onCreate);
+    return () => window.removeEventListener('lb:quick-create', onCreate);
+  }, [canCreate]);
+
   return (
     <div>
       <PageHeader
@@ -56,7 +66,7 @@ export default function StockAuditsPage() {
         title="Stock audits"
         subtitle="Start a count, enter physical quantities, review variances and post one auditable adjustment."
         actions={
-          has('stock.create') ? (
+          canCreate ? (
             <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
               <Plus size={16} /> Start audit
             </button>
