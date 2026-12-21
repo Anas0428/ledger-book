@@ -247,7 +247,7 @@ function ThemeToggle() {
         /* storage unavailable */
       }
       const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', next === 'dark' ? '#0b1220' : '#ffffff');
+      if (meta) meta.setAttribute('content', next === 'dark' ? '#000000' : '#f5f5f7');
       setTheme(next);
     };
     if (!document.startViewTransition || prefersReducedMotion()) {
