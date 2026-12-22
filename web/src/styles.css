@@ -1156,6 +1156,118 @@ h3 {
   background: var(--surface);
 }
 
+.searchable-select {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.ref-select-row .searchable-select {
+  flex: 1;
+}
+
+.searchable-select-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.searchable-select-control input {
+  width: 100%;
+  padding-right: 36px;
+}
+
+.searchable-select-action {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.searchable-select-action:hover {
+  background: var(--row-hover);
+  color: var(--ink);
+}
+
+.searchable-select-chevron {
+  position: absolute;
+  right: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.searchable-options {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 80;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 270px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+}
+
+.searchable-option button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 8px 10px;
+  border-radius: 7px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.searchable-option button:hover,
+.searchable-option.is-active button {
+  background: var(--primary-soft);
+  color: var(--ink);
+}
+
+.searchable-option.is-selected button {
+  font-weight: 600;
+}
+
+.searchable-option-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.searchable-option-meta {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.searchable-empty {
+  padding: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
 .password-wrap {
   position: relative;
   display: flex;

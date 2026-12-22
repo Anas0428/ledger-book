@@ -3,6 +3,7 @@ import { Plus, Loader2 } from 'lucide-react';
 import { useMeta } from '../context/MetaContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import Modal from './Modal.jsx';
+import SearchableSelect from './SearchableSelect.jsx';
 
 export default function RefSelect({
   refName,
@@ -24,6 +25,7 @@ export default function RefSelect({
   const [title, setTitle] = useState('');
   const [saving, setSaving] = useState(false);
   const list = options[refName] || [];
+  const searchable = refName === 'cities';
 
   useEffect(() => {
     let active = true;
@@ -56,23 +58,39 @@ export default function RefSelect({
   return (
     <div className="ref-select">
       <div className="ref-select-row">
-        <select
-          id={id}
-          name={name}
-          value={value ?? ''}
-          disabled={disabled || loading}
-          aria-invalid={Boolean(ariaInvalid) || undefined}
-          aria-describedby={ariaDescribedBy}
-          aria-required={required || undefined}
-          onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
-        >
-          <option value="">{loading ? 'Loading…' : placeholder}</option>
-          {list.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+        {searchable ? (
+          <SearchableSelect
+            id={id}
+            name={name}
+            value={value ?? null}
+            options={list}
+            onChange={onChange}
+            placeholder={placeholder}
+            disabled={disabled}
+            loading={loading}
+            required={required}
+            aria-invalid={ariaInvalid}
+            aria-describedby={ariaDescribedBy}
+          />
+        ) : (
+          <select
+            id={id}
+            name={name}
+            value={value ?? ''}
+            disabled={disabled || loading}
+            aria-invalid={Boolean(ariaInvalid) || undefined}
+            aria-describedby={ariaDescribedBy}
+            aria-required={required || undefined}
+            onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
+          >
+            <option value="">{loading ? 'Loading…' : placeholder}</option>
+            {list.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        )}
         {allowInline ? (
           <button
             type="button"

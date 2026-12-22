@@ -58,20 +58,15 @@ export async function seed({ demo = false } = {}) {
     { title: 'Import', active: 1 },
   ]);
 
-  if (!(await hasTableRows('locations'))) {
-    const country = Number(
-      (await db
-        .prepare("INSERT INTO locations (kind, title, active, created_at) VALUES ('country', 'Pakistan', 1, ?) RETURNING id")
-        .get(now)).id,
-    );
-    for (const city of ['Karachi', 'Lahore', 'Islamabad', 'Rawalpindi', 'Faisalabad', 'Multan', 'Peshawar', 'Quetta']) {
-      await db.prepare('INSERT INTO locations (kind, title, parent_id, active, created_at) VALUES (?, ?, ?, 1, ?)').run(
-        'city',
-        city,
-        country,
-        now,
-      );
-    }
+  const locationKinds = new Set(
+    (await db.prepare('SELECT DISTINCT kind FROM locations').all()).map((row) => row.kind),
+  );
+  if (!locationKinds.has('country')) {
+    await db
+      .prepare("INSERT INTO locations (kind, title, active, created_at) VALUES ('country', 'Pakistan', 1, ?)")
+      .run(now);
+  }
+  if (!locationKinds.has('sector')) {
     for (const sector of ['Commercial', 'Industrial', 'Residential']) {
       await db.prepare('INSERT INTO locations (kind, title, active, created_at) VALUES (?, ?, 1, ?)').run(
         'sector',
@@ -79,6 +74,12 @@ export async function seed({ demo = false } = {}) {
         now,
       );
     }
+  }
+  const country = await db
+    .prepare("SELECT id FROM locations WHERE kind = 'country' AND lower(trim(title)) = 'pakistan' LIMIT 1")
+    .get();
+  if (country?.id) {
+    await db.prepare("UPDATE locations SET parent_id = ? WHERE kind = 'city' AND parent_id IS NULL").run(country.id);
   }
 
   await insertDefault('categories', [

@@ -1,6 +1,7 @@
 import { getDb, nowIso, todayIso, tx } from '../db/database.js';
 import { getResource, visibleFields, writableFields } from '../meta/resources.js';
 import { validateField, isBlank, isFieldVisible } from '../core/validation.js';
+import { cityMetadata } from '../meta/pakistanCities.js';
 import { recordAudit } from '../core/audit.js';
 import { forbidden, notFound, unprocessable, conflict } from '../core/errors.js';
 import { hasPermission } from '../core/permissions.js';
@@ -653,7 +654,12 @@ export async function referenceOptions(name, user) {
     args.push(ref.kind);
   }
   sql += ` ORDER BY lower(${ref.labelSql || ref.column}) ASC`;
-  return getDb().prepare(sql).all(...args);
+  const rows = await getDb().prepare(sql).all(...args);
+  if (ref.kind !== 'city') return rows;
+  return rows.map((row) => {
+    const meta = cityMetadata(row.label);
+    return meta ? { ...row, region: meta.region, aliases: meta.aliases } : row;
+  });
 }
 
 export async function createReference(name, payload, user) {

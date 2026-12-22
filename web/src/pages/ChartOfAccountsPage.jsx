@@ -18,6 +18,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import Badge from '../components/Badge.jsx';
 import Modal from '../components/Modal.jsx';
+import RefSelect from '../components/RefSelect.jsx';
 import { Spinner } from '../components/Loading.jsx';
 import { formatMoney } from '../utils.js';
 
@@ -288,14 +289,12 @@ export default function ChartOfAccountsPage() {
               <div className="form-grid three">
                 <label className="field">
                   <span className="field-label">City</span>
-                  <select value={customerCity} onChange={(e) => changeCustomerCity(e.target.value)}>
-                    <option value="">All cities</option>
-                    {(customerData.cities || []).map((city) => (
-                      <option key={city.id} value={city.id}>
-                        {city.title}
-                      </option>
-                    ))}
-                  </select>
+                  <RefSelect
+                    refName="cities"
+                    value={customerCity ? Number(customerCity) : null}
+                    onChange={(value) => changeCustomerCity(value ? String(value) : '')}
+                    placeholder="All cities"
+                  />
                 </label>
                 <label className="field">
                   <span className="field-label">Category</span>

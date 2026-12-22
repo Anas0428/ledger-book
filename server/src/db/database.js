@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import pg from 'pg';
+import { PAKISTAN_CITIES } from '../meta/pakistanCities.js';
 
 const { Pool, types } = pg;
 
@@ -149,12 +150,35 @@ export async function tx(fn) {
 
 let schemaPromise = null;
 
+async function syncPakistanCities() {
+  const existingRows = await db
+    .prepare("SELECT lower(trim(title)) AS key FROM locations WHERE kind = 'city'")
+    .all();
+  const existing = new Set(existingRows.map((row) => row.key));
+  const missing = PAKISTAN_CITIES.filter((city) => !existing.has(city.name.toLowerCase()));
+  if (!missing.length) return;
+  const country = await db
+    .prepare("SELECT id FROM locations WHERE kind = 'country' AND lower(trim(title)) = 'pakistan' LIMIT 1")
+    .get();
+  const parentId = country?.id ?? null;
+  const createdAt = nowIso();
+  const placeholders = missing.map(() => "('city', ?, ?, 1, ?)").join(', ');
+  await db
+    .prepare(
+      `INSERT INTO locations (kind, title, parent_id, active, created_at)
+       VALUES ${placeholders}
+       ON CONFLICT DO NOTHING`,
+    )
+    .run(...missing.flatMap((city) => [city.name, parentId, createdAt]));
+}
+
 /** Apply schema.pg.sql once per process. All statements are idempotent. */
 export function ensureSchema() {
   if (!schemaPromise) {
     schemaPromise = (async () => {
       const schemaPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'schema.pg.sql');
       await db.exec(fs.readFileSync(schemaPath, 'utf8'));
+      await syncPakistanCities();
     })();
     schemaPromise.catch(() => {
       schemaPromise = null;

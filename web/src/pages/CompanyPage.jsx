@@ -39,7 +39,7 @@ function sections() {
 }
 
 export default function CompanyPage() {
-  const { refreshMeta } = useMeta();
+  const { refreshMeta, loadOptions } = useMeta();
   const { notify } = useToast();
   const [company, setCompany] = useState(null);
   const [form, setForm] = useState(null);
@@ -48,6 +48,17 @@ export default function CompanyPage() {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState(null);
+  const [cityOptions, setCityOptions] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    loadOptions('cities')
+      .then((list) => active && setCityOptions(Array.isArray(list) ? list : []))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [loadOptions]);
 
   useEffect(() => {
     let active = true;
@@ -186,10 +197,22 @@ export default function CompanyPage() {
                       maxLength={field.max}
                       min={field.min}
                       max={field.max}
+                      list={field.name === 'city' ? 'company-city-options' : undefined}
                       disabled={!canEdit || saving}
                       onChange={(e) => setField(field.name, e.target.value)}
                     />
                   )}
+                  {field.name === 'city' ? (
+                    <datalist id="company-city-options">
+                      {cityOptions.map((city) => (
+                        <option
+                          key={city.id}
+                          value={city.label}
+                          label={city.region ? `${city.label} — ${city.region}` : city.label}
+                        />
+                      ))}
+                    </datalist>
+                  ) : null}
                   {field.help ? <span className="hint">{field.help}</span> : null}
                   {errors[field.name] ? <span className="field-error">{errors[field.name]}</span> : null}
                 </label>

@@ -77,7 +77,11 @@ test('metadata exposes resources, settings and reference options', async () => {
 
   const cities = await admin.request('/api/options/cities');
   assert.equal(cities.status, 200);
-  assert.ok(cities.data.options.length >= 8);
+  assert.ok(cities.data.options.length >= 154);
+  const lahore = cities.data.options.find((option) => option.label === 'Lahore');
+  assert.equal(lahore?.region, 'Punjab');
+  const dgk = cities.data.options.find((option) => option.label === 'Dera Ghazi Khan');
+  assert.ok(dgk?.aliases?.includes('DG Khan'));
 });
 
 test('banks use a grouped SBP bank dropdown and reject unknown bank names', async () => {
