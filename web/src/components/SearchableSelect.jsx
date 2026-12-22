@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 
@@ -11,15 +12,19 @@ export default function SearchableSelect({
   value,
   options = [],
   onChange,
-  placeholder = 'Select…',
+  placeholder,
   disabled = false,
   loading = false,
   required = false,
-  emptyLabel = 'No matches found',
-  clearLabel = 'Clear selection',
+  emptyLabel,
+  clearLabel,
   'aria-invalid': ariaInvalid,
   'aria-describedby': ariaDescribedBy,
 }) {
+  const { t } = useTranslation();
+  const resolvedPlaceholder = placeholder || t('forms.selectPlaceholder');
+  const resolvedEmptyLabel = emptyLabel || t('common.noMatchesFound');
+  const resolvedClearLabel = clearLabel || t('common.clearSelection');
   const generatedId = useId();
   const inputId = id || `${generatedId}-input`;
   const listboxId = `${inputId}-listbox`;
@@ -154,7 +159,7 @@ export default function SearchableSelect({
           aria-required={required || undefined}
           value={query}
           disabled={disabled || loading}
-          placeholder={loading ? 'Loading…' : placeholder}
+          placeholder={loading ? t('common.loading') : resolvedPlaceholder}
           onFocus={openList}
           onClick={() => !open && openList()}
           onChange={handleInputChange}
@@ -164,8 +169,8 @@ export default function SearchableSelect({
           <button
             type="button"
             className="searchable-select-action"
-            aria-label={clearLabel}
-            title={clearLabel}
+            aria-label={resolvedClearLabel}
+            title={resolvedClearLabel}
             onMouseDown={(event) => event.preventDefault()}
             onClick={clear}
           >
@@ -202,7 +207,7 @@ export default function SearchableSelect({
               );
             })
           ) : (
-            <li className="searchable-empty">{emptyLabel}</li>
+            <li className="searchable-empty">{resolvedEmptyLabel}</li>
           )}
         </ul>
       ) : null}

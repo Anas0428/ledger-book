@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Save, Plus, Loader2, Users } from 'lucide-react';
@@ -20,6 +21,7 @@ import {
   PERSON_ROLE_TONES,
   isPersonResource,
 } from '../personRoles.js';
+import { useMetaT } from '../i18n/meta.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -81,52 +83,52 @@ function isValidDateString(value) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
-function validateField(field, raw, settings = {}) {
-  const label = field.label || field.name;
+function validateField(field, raw, settings, t, mt) {
+  const label = mt(field.label || field.name);
   if (field.type === 'boolean') return null;
   const blank = raw === null || raw === undefined || String(raw).trim() === '';
-  if (blank) return field.required ? `${label} is required.` : null;
+  if (blank) return field.required ? t('forms.fieldRequired', { field: label }) : null;
 
   if (field.type === 'email') {
-    if (!EMAIL_RE.test(String(raw).trim())) return `${label} must be a valid email address.`;
+    if (!EMAIL_RE.test(String(raw).trim())) return t('forms.fieldValidEmail', { field: label });
   } else if (field.type === 'image') {
-    if (/[\\/]/.test(String(raw))) return `${label} contains an invalid file reference.`;
+    if (/[\\/]/.test(String(raw))) return t('forms.fieldInvalidFileReference', { field: label });
   } else if (field.type === 'phone') {
     const normalized = String(raw).trim().replace(/[\s\-().]/g, '');
     const re = compileRegex(settings.mobile_regex, '^(\\+?92|0)?3[0-9]{9}$');
-    if (!re.test(normalized)) return `${label} does not match the configured mobile-number format.`;
+    if (!re.test(normalized)) return t('forms.fieldMobileFormat', { field: label });
   } else if (field.type === 'cnic') {
     const normalized = String(raw).trim().replace(/[\s-]/g, '');
     const re = compileRegex(settings.cnic_regex, '^[0-9]{5}-?[0-9]{7}-?[0-9]$');
-    if (!re.test(normalized)) return `${label} does not match the configured CNIC format.`;
+    if (!re.test(normalized)) return t('forms.fieldCnicFormat', { field: label });
   } else if (field.type === 'ntn') {
     const normalized = String(raw).trim().replace(/[\s-]/g, '');
     const re = compileRegex(settings.ntn_regex, '^[0-9]{7,13}$');
-    if (!re.test(normalized)) return `${label} does not match the configured NTN format.`;
+    if (!re.test(normalized)) return t('forms.fieldNtnFormat', { field: label });
   } else if (['money', 'qty', 'percent'].includes(field.type)) {
     const n = Number(raw);
-    if (!Number.isFinite(n)) return `${label} must be a valid number.`;
+    if (!Number.isFinite(n)) return t('forms.fieldValidNumber', { field: label });
     const min = field.min !== undefined ? Number(field.min) : 0;
-    if (n < min) return `${label} must be at least ${min}.`;
-    if (field.max !== undefined && n > Number(field.max)) return `${label} must be at most ${field.max}.`;
+    if (n < min) return t('forms.fieldMin', { field: label, min });
+    if (field.max !== undefined && n > Number(field.max)) return t('forms.fieldMax', { field: label, max: field.max });
   } else if (field.type === 'number') {
     const n = Number(raw);
-    if (!Number.isFinite(n)) return `${label} must be a valid number.`;
-    if (field.integer !== false && !Number.isInteger(n)) return `${label} must be a whole number.`;
-    if (field.min !== undefined && n < Number(field.min)) return `${label} must be at least ${field.min}.`;
-    if (field.max !== undefined && n > Number(field.max)) return `${label} must be at most ${field.max}.`;
+    if (!Number.isFinite(n)) return t('forms.fieldValidNumber', { field: label });
+    if (field.integer !== false && !Number.isInteger(n)) return t('forms.fieldWholeNumber', { field: label });
+    if (field.min !== undefined && n < Number(field.min)) return t('forms.fieldMin', { field: label, min: field.min });
+    if (field.max !== undefined && n > Number(field.max)) return t('forms.fieldMax', { field: label, max: field.max });
   } else if (['text', 'textarea'].includes(field.type)) {
     if (field.max && String(raw).trim().length > Number(field.max)) {
-      return `${label} must be ${field.max} characters or fewer.`;
+      return t('forms.fieldMaxChars', { field: label, max: field.max });
     }
   } else if (field.type === 'date') {
-    if (!isValidDateString(raw)) return `${label} must be a valid date.`;
+    if (!isValidDateString(raw)) return t('forms.fieldValidDate', { field: label });
   } else if (field.type === 'select') {
     const options = selectOptions(field);
-    if (options.length && !options.includes(String(raw))) return `${label} must be one of the configured values.`;
+    if (options.length && !options.includes(String(raw))) return t('forms.fieldOneOf', { field: label });
   } else if (field.type === 'ref') {
     const n = Number(raw);
-    if (!Number.isInteger(n) || n <= 0) return `${label} must reference an existing value.`;
+    if (!Number.isInteger(n) || n <= 0) return t('forms.fieldExistingRef', { field: label });
   }
   return null;
 }
@@ -163,6 +165,8 @@ export default function ResourceForm({
   reloadToken = 0,
   onSaved,
 }) {
+  const { t } = useTranslation();
+  const mt = useMetaT();
   const { getResource, settings } = useMeta();
   const { has } = useAuth();
   const { notify } = useToast();
@@ -300,12 +304,10 @@ export default function ResourceForm({
       <div className="error-panel">
         <AlertCircle size={20} aria-hidden="true" />
         <div>
-          <strong>Could not load this record</strong>
+          <strong>{t("forms.couldNotLoadThisRecord")}</strong>
           <p>{loadError.message}</p>
         </div>
-        <button type="button" className="btn btn-secondary" onClick={() => navigate(basePath)}>
-          Back to list
-        </button>
+        <button type="button" className="btn btn-secondary" onClick={() => navigate(basePath)}>{t("forms.backToList")}{' '}</button>
       </div>
     );
   }
@@ -339,7 +341,7 @@ export default function ResourceForm({
   function onBlurValidate(field) {
     if (field.readOnly) return;
     if (!isFieldVisible(field, values)) return;
-    const message = validateField(field, values[field.name], settings);
+    const message = validateField(field, values[field.name], settings, t, mt);
     setErrors((current) => {
       if (message) {
         if (current[field.name] === message) return current;
@@ -358,11 +360,11 @@ export default function ResourceForm({
       if (field.readOnly) continue;
       if (isEdit && field.createOnly) continue;
       if (!isFieldVisible(field, values)) continue;
-      const message = validateField(field, values[field.name], settings);
+      const message = validateField(field, values[field.name], settings, t, mt);
       if (message) next[field.name] = message;
     }
     if (belowMinimum && override && !overrideReason.trim()) {
-      next.price_override_reason = 'Enter the reason for the override.';
+      next.price_override_reason = t('forms.overrideReasonRequired');
     }
     return next;
   }
@@ -405,14 +407,14 @@ export default function ResourceForm({
     event?.preventDefault();
     if (inFlightRef.current || saving || !canWrite) return;
     if (belowMinimum && !override) {
-      setGeneralError('The sale price is below the minimum sale price. Enable the authorized override or correct the price.');
+      setGeneralError(t('forms.minimumSalePriceCorrectionRequired'));
       focusField('sale_price');
       return;
     }
     const clientErrors = validateAll();
     if (Object.keys(clientErrors).length) {
       setErrors(clientErrors);
-      setGeneralError('Please correct the highlighted fields.');
+      setGeneralError(t('forms.correctHighlightedFields'));
       focusField(Object.keys(clientErrors)[0]);
       return;
     }
@@ -427,7 +429,8 @@ export default function ResourceForm({
         ? await api(`/${resourceKey}/${recordId}`, { method: 'PUT', body: payload })
         : await api(`/${resourceKey}`, { method: 'POST', body: payload });
       savedRef.current = true;
-      notify(`${resource.singular} ${isEdit ? 'updated' : 'created'}.`);
+      const entityName = mt(resource.singular).toLowerCase();
+      notify(t(isEdit ? 'forms.entityUpdated' : 'forms.entityCreated', { entity: entityName }));
       if (onSaved) onSaved(saved);
       if (mode === 'new') {
         const next = valuesAfterSaveAndNew();
@@ -437,7 +440,7 @@ export default function ResourceForm({
         setPriceReason('');
         setOverride(false);
         setOverrideReason('');
-        setSavedNote(`${resource.singular} created.`);
+        setSavedNote(t('forms.entityCreated', { entity: entityName }));
         if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
         savedTimerRef.current = setTimeout(() => setSavedNote(null), 2600);
         window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
@@ -454,7 +457,7 @@ export default function ResourceForm({
       if (error.fields) {
         setErrors(error.fields);
         const first = Object.keys(error.fields)[0];
-        setGeneralError(error.message || 'Please correct the highlighted fields.');
+        setGeneralError(error.message || t('forms.correctHighlightedFields'));
         if (first) focusField(first);
       } else {
         setGeneralError(error.message);
@@ -491,22 +494,22 @@ export default function ResourceForm({
     setDiscardTarget(null);
   }
 
-  const heading = titleOverride || (isEdit ? `Edit ${resource.singular.toLowerCase()}` : `New ${resource.singular.toLowerCase()}`);
+  const singularLabel = mt(resource.singular).toLowerCase();
+  const heading = titleOverride || t(isEdit ? 'forms.editEntity' : 'forms.newEntity', { entity: singularLabel });
 
   return (
     <div className="form-page">
       <PageHeader
         title={heading}
-        subtitle={subtitle || resource.description}
+        subtitle={subtitle || mt(resource.description)}
         backTo={basePath}
-        backLabel={`Back to ${resource.title.toLowerCase()}`}
+        backLabel={t('forms.backToEntity', { entity: mt(resource.title).toLowerCase() })}
         actions={
           canWrite ? (
             <div className="header-buttons">
               {!isEdit ? (
                 <button type="button" className="btn btn-secondary" onClick={(e) => submit(e, 'new')} disabled={saving}>
-                  <Plus size={16} aria-hidden="true" /> Save &amp; new
-                </button>
+                  <Plus size={16} aria-hidden="true" />{' '}{t("forms.saveAndNew")}{' '}</button>
               ) : null}
               <button
                 type="submit"
@@ -517,7 +520,7 @@ export default function ResourceForm({
               >
                 <span className="save-progress" aria-hidden="true" />
                 {saving ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('common.saving') : t('common.save')}
               </button>
             </div>
           ) : null
@@ -534,19 +537,16 @@ export default function ResourceForm({
         <div className="alert alert-info person-match-banner">
           <Users size={18} aria-hidden="true" />
           <div>
-            <strong>Person code {record.person_code || '—'} — linked across roles</strong>
-            <p>
-              This person is also linked as{' '}
+            <strong>{t("forms.personCode")}{' '}{record.person_code || '—'}{' '}{t("forms.linkedAcrossRoles")}</strong>
+            <p>{t("forms.thisPersonIsAlsoLinkedAs")}{' '}
               {record.person_roles
                 .filter((role) => role !== currentPersonRole)
-                .map((role) => PERSON_ROLE_LABELS[role] || role)
-                .join(', ')}
-              . Records with the same mobile number share this code.
-            </p>
+                .map((role) => mt(PERSON_ROLE_LABELS[role] || role))
+                .join(', ')}{t("forms.recordsWithTheSameMobileNumberShare")}{' '}</p>
             <span className="person-role-chips">
               {record.person_roles.map((role) => (
                 <Badge key={role} tone={PERSON_ROLE_TONES[role] || 'gray'}>
-                  {PERSON_ROLE_LABELS[role] || role}
+                  {mt(PERSON_ROLE_LABELS[role] || role)}
                 </Badge>
               ))}
             </span>
@@ -563,18 +563,36 @@ export default function ResourceForm({
           <div>
             <strong>
               {personMatch.roles?.includes(currentPersonRole)
-                ? `This mobile number is already registered as a ${resource.singular.toLowerCase()}`
-                : `Existing person found${personMatch.code ? ` — code ${personMatch.code}` : ''}`}
+                ? t('forms.mobileAlreadyRegisteredAs', { role: singularLabel })
+                : personMatch.code
+                  ? t('forms.existingPersonFoundWithCode', { code: personMatch.code })
+                  : t('forms.existingPersonFound')}
             </strong>
             <p>
               {personMatch.roles?.includes(currentPersonRole)
-                ? `${personMatch.name || 'An existing record'}${personMatch.code ? ` (code ${personMatch.code})` : ''} already uses this mobile number. Open that record instead of creating a duplicate.`
-                : `${personMatch.name || 'A record with this mobile number'} already exists. This ${resource.singular.toLowerCase()} will use ${personMatch.code ? `the same code (${personMatch.code})` : 'the same person code'}.`}
+                ? personMatch.code
+                  ? t('forms.existingRecordUsesMobileWithCode', {
+                      name: personMatch.name || t('forms.anExistingRecord'),
+                      code: personMatch.code,
+                    })
+                  : t('forms.existingRecordUsesMobile', {
+                      name: personMatch.name || t('forms.anExistingRecord'),
+                    })
+                : personMatch.code
+                  ? t('forms.existingPersonUsesSameCode', {
+                      name: personMatch.name || t('forms.aRecordWithThisMobileNumber'),
+                      role: singularLabel,
+                      code: personMatch.code,
+                    })
+                  : t('forms.existingPersonUsesSamePersonCode', {
+                      name: personMatch.name || t('forms.aRecordWithThisMobileNumber'),
+                      role: singularLabel,
+                    })}
             </p>
             <span className="person-role-chips">
               {(personMatch.roles || []).map((role) => (
                 <Badge key={role} tone={PERSON_ROLE_TONES[role] || 'gray'}>
-                  {PERSON_ROLE_LABELS[role] || role}
+                  {mt(PERSON_ROLE_LABELS[role] || role)}
                 </Badge>
               ))}
             </span>
@@ -584,15 +602,14 @@ export default function ResourceForm({
 
       {!canWrite ? (
         <div className="alert alert-warning">
-          <AlertCircle size={18} aria-hidden="true" /> Your role can view this record but not change it.
-        </div>
+          <AlertCircle size={18} aria-hidden="true" />{' '}{t("forms.yourRoleCanViewThisRecordBut")}{' '}</div>
       ) : null}
 
       {generalError ? (
         <div className="alert alert-error" role="alert">
           <AlertCircle size={18} aria-hidden="true" />
           <div>
-            <strong>Could not save</strong>
+            <strong>{t("forms.couldNotSave")}</strong>
             <p>{generalError}</p>
           </div>
         </div>
@@ -604,7 +621,7 @@ export default function ResourceForm({
           if (!visibleFields.length) return null;
           return (
             <section className="form-card" key={section.name}>
-              <h2>{section.name}</h2>
+              <h2>{mt(section.name)}</h2>
               <div className="form-grid">
                 {visibleFields.map((field) => (
                   <Field
@@ -625,28 +642,25 @@ export default function ResourceForm({
 
         {resourceKey === 'items' ? (
           <section className="form-card">
-            <h2>Price audit &amp; overrides</h2>
+            <h2>{t("forms.priceAuditAndOverrides")}</h2>
             <div className="form-grid">
               <label className="field field-full">
-                <span className="field-label">Reason for price change (optional)</span>
+                <span className="field-label">{t("forms.reasonForPriceChangeOptional")}</span>
                 <input
                   value={priceReason}
                   onChange={(e) => setPriceReason(e.target.value)}
-                  placeholder="e.g. Supplier price revision"
+                  placeholder={t("forms.eGSupplierPriceRevision")}
                   disabled={!canWrite || saving}
                 />
-                <span className="hint">Recorded with the before/after price values when a price field changes.</span>
+                <span className="hint">{t("forms.recordedWithTheBeforeAfterPriceValues")}</span>
               </label>
               {belowMinimum ? (
                 <div className="field field-full override-box">
                   <div className="alert alert-warning">
                     <AlertCircle size={18} aria-hidden="true" />
                     <div>
-                      <strong>Sale price is below the minimum sale price.</strong>
-                      <p>
-                        Minimum allowed: {minSale.toFixed(2)}. An administrator or manager may override this with a
-                        recorded reason.
-                      </p>
+                      <strong>{t("forms.salePriceIsBelowTheMinimumSale")}</strong>
+                      <p>{t("forms.minimumAllowed")}{' '}{minSale.toFixed(2)}{t("forms.anAdministratorOrManagerMayOverrideThis")}{' '}</p>
                     </div>
                   </div>
                   {canOverride ? (
@@ -658,12 +672,11 @@ export default function ResourceForm({
                           onChange={(e) => setOverride(e.target.checked)}
                           disabled={saving}
                         />
-                        <span>I am authorized and want to override the minimum sale price.</span>
+                        <span>{t("forms.iAmAuthorizedAndWantToOverride")}</span>
                       </label>
                       {override ? (
                         <label className="field" data-field="price_override_reason">
-                          <span className="field-label">
-                            Override reason <em>*</em>
+                          <span className="field-label">{t("forms.overrideReason")}{' '}<em>*</em>
                           </span>
                           <input
                             value={overrideReason}
@@ -671,7 +684,7 @@ export default function ResourceForm({
                               setOverrideReason(e.target.value);
                               setErrors((c) => ({ ...c, price_override_reason: undefined }));
                             }}
-                            placeholder="Explain why this sale price is allowed"
+                            placeholder={t("forms.explainWhyThisSalePriceIsAllowed")}
                             disabled={saving}
                             aria-invalid={Boolean(errors.price_override_reason)}
                           />
@@ -682,7 +695,7 @@ export default function ResourceForm({
                       ) : null}
                     </>
                   ) : (
-                    <p className="hint">Your role cannot override the minimum sale price.</p>
+                    <p className="hint">{t("forms.yourRoleCannotOverrideTheMinimumSale")}</p>
                   )}
                 </div>
               ) : null}
@@ -692,14 +705,12 @@ export default function ResourceForm({
 
         <div className="form-actions">
           <button type="button" className="btn btn-ghost" onClick={cancel} disabled={saving}>
-            <ArrowLeft size={16} aria-hidden="true" /> Cancel
-          </button>
+            <ArrowLeft size={16} className="rtl-flip" aria-hidden="true" />{' '}{t("forms.cancel")}{' '}</button>
           {canWrite ? (
             <>
               {!isEdit ? (
                 <button type="button" className="btn btn-secondary" onClick={(e) => submit(e, 'new')} disabled={saving}>
-                  <Plus size={16} aria-hidden="true" /> Save &amp; new
-                </button>
+                  <Plus size={16} aria-hidden="true" />{' '}{t("forms.saveAndNew")}{' '}</button>
               ) : null}
               <button
                 type="submit"
@@ -709,7 +720,11 @@ export default function ResourceForm({
               >
                 <span className="save-progress" aria-hidden="true" />
                 {saving ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
-                {saving ? 'Saving…' : isEdit ? 'Save changes' : `Create ${resource.singular.toLowerCase()}`}
+                {saving
+                  ? t('common.saving')
+                  : isEdit
+                    ? t('common.saveChanges')
+                    : t('forms.createEntity', { entity: singularLabel })}
               </button>
             </>
           ) : null}
@@ -718,9 +733,9 @@ export default function ResourceForm({
 
       {isEdit && record ? (
         <div className="record-meta">
-          <span>Record #{record.id}</span>
-          {record.created_at ? <span>Created {new Date(record.created_at).toLocaleString('en-PK')}</span> : null}
-          {record.updated_at ? <span>Updated {new Date(record.updated_at).toLocaleString('en-PK')}</span> : null}
+          <span>{t("forms.record")}{record.id}</span>
+          {record.created_at ? <span>{t("forms.created")}{' '}{new Date(record.created_at).toLocaleString('en-PK')}</span> : null}
+          {record.updated_at ? <span>{t("forms.updated")}{' '}{new Date(record.updated_at).toLocaleString('en-PK')}</span> : null}
         </div>
       ) : null}
 
@@ -728,23 +743,19 @@ export default function ResourceForm({
 
       {discardTarget ? (
         <Modal
-          title="Discard unsaved changes?"
-          subtitle="Your edits on this form have not been saved."
+          title={t("forms.discardUnsavedChanges")}
+          subtitle={t("forms.yourEditsOnThisFormHaveNot")}
           size="sm"
           danger
           onClose={keepEditing}
           footer={
             <>
-              <button type="button" className="btn btn-secondary" onClick={keepEditing} data-autofocus>
-                Keep editing
-              </button>
-              <button type="button" className="btn btn-danger" onClick={confirmDiscard}>
-                Discard changes
-              </button>
+              <button type="button" className="btn btn-secondary" onClick={keepEditing} data-autofocus>{t("forms.keepEditing")}{' '}</button>
+              <button type="button" className="btn btn-danger" onClick={confirmDiscard}>{t("forms.discardChanges")}{' '}</button>
             </>
           }
         >
-          <p>Leaving this page will remove everything you have entered so far.</p>
+          <p>{t("forms.leavingThisPageWillRemoveEverythingYou")}</p>
         </Modal>
       ) : null}
     </div>
@@ -752,6 +763,9 @@ export default function ResourceForm({
 }
 
 function Field({ field, value, onChange, onBlurValidate, error, disabled, isEdit }) {
+  const { t } = useTranslation();
+  const mt = useMetaT();
+  const translatedLabel = mt(field.label);
   const labelId = `field-${field.name}`;
   const hintId = `${labelId}-hint`;
   const errorId = `${labelId}-error`;
@@ -776,20 +790,20 @@ function Field({ field, value, onChange, onBlurValidate, error, disabled, isEdit
     const options = selectOptions(field);
     const current = value === null || value === undefined ? '' : String(value);
     const legacy = current !== '' && !options.includes(current);
-    const placeholder = field.placeholder || 'Select…';
+    const placeholder = mt(field.placeholder) || t('forms.selectPlaceholder');
     const optionList = field.optionGroups?.length
       ? field.optionGroups.map((group) => (
-          <optgroup key={group.label} label={group.label}>
+          <optgroup key={group.label} label={mt(group.label)}>
             {(group.options || []).map((option) => (
               <option key={option} value={option}>
-                {option}
+                {mt(option)}
               </option>
             ))}
           </optgroup>
         ))
       : (field.options || []).map((option) => (
           <option key={option} value={option}>
-            {option}
+            {mt(option)}
           </option>
         ));
     control = (
@@ -809,7 +823,7 @@ function Field({ field, value, onChange, onBlurValidate, error, disabled, isEdit
         onChange={onChange}
         allowInline={Boolean(field.inline)}
         disabled={disabled}
-        placeholder={`Select ${field.label.toLowerCase()}…`}
+        placeholder={t('forms.selectFieldPlaceholder', { field: translatedLabel.toLowerCase() })}
         aria-invalid={Boolean(error)}
         aria-describedby={describedBy}
         required={field.required}
@@ -828,7 +842,7 @@ function Field({ field, value, onChange, onBlurValidate, error, disabled, isEdit
           aria-describedby={describedBy}
         />
         <span className="switch" aria-hidden="true" />
-        <span className="switch-copy">{value ? 'Yes' : 'No'}</span>
+        <span className="switch-copy">{value ? t('common.yes') : t('common.no')}</span>
       </label>
     );
   } else if (type === 'image') {
@@ -857,7 +871,7 @@ function Field({ field, value, onChange, onBlurValidate, error, disabled, isEdit
         max={field.max !== undefined && inputType === 'number' ? field.max : undefined}
         inputMode={inputMode}
         maxLength={inputType === 'text' || inputType === 'email' ? field.max : undefined}
-        placeholder={field.placeholder}
+        placeholder={mt(field.placeholder)}
         autoComplete={autocompleteFor(field)}
       />
     );
@@ -869,12 +883,12 @@ function Field({ field, value, onChange, onBlurValidate, error, disabled, isEdit
   return (
     <div className={`field ${wide ? 'field-full' : ''} ${error ? 'has-error' : ''} ${disabled ? 'is-disabled' : ''}`} data-field={field.name}>
       <label htmlFor={labelledControl ? labelId : undefined} className="field-label">
-        {field.label}
+        {translatedLabel}
         {field.required ? <em aria-hidden="true">*</em> : null}
-        {field.readOnly ? <span className="field-tag">read-only</span> : null}
+        {field.readOnly ? <span className="field-tag">{t("forms.readOnly")}</span> : null}
       </label>
       {control}
-      {field.help ? <span className="hint" id={hintId}>{field.help}</span> : null}
+      {field.help ? <span className="hint" id={hintId}>{mt(field.help)}</span> : null}
       {error ? <span className="field-error" id={errorId} aria-live="polite">{error}</span> : null}
     </div>
   );

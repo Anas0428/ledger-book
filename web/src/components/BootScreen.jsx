@@ -1,22 +1,23 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { BookOpen, Database, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
 
 const STAGES = [
-  { at: 0, title: 'Connecting to your workspace', detail: 'Establishing a secure session with GTEX.' },
+  { at: 0, titleKey: 'common.connectingToYourWorkspace', detailKey: 'common.establishingSecureSession' },
   {
     at: 2500,
-    title: 'Waking the database',
-    detail: 'The database is starting up. First load after a quiet period can take a moment.',
+    titleKey: 'common.wakingDatabase',
+    detailKey: 'common.wakingDatabaseDetail',
   },
   {
     at: 10_000,
-    title: 'Still getting things ready',
-    detail: 'Larger ledgers can take a little longer to wake. We will open your workspace automatically.',
+    titleKey: 'common.stillGettingThingsReady',
+    detailKey: 'common.stillGettingThingsReadyDetail',
   },
   {
     at: 25_000,
-    title: 'Finishing the handshake',
-    detail: 'Almost there — loading your company profile, settings and permissions.',
+    titleKey: 'common.finishingHandshake',
+    detailKey: 'common.finishingHandshakeDetail',
   },
 ];
 
@@ -27,6 +28,7 @@ function formatElapsed(ms) {
 }
 
 export default function BootScreen({ slow = false, error = null, onRetry }) {
+  const { t } = useTranslation();
   const [elapsed, setElapsed] = useState(0);
   const failed = Boolean(error);
 
@@ -57,12 +59,12 @@ export default function BootScreen({ slow = false, error = null, onRetry }) {
             <span className="boot-mark-orb" />
           </div>
           <div className="boot-brand-copy">
-            <strong>GTEX</strong>
-            <span>Local business manager</span>
+            <strong>{t("common.gtex")}</strong>
+            <span>{t("common.localBusinessManager")}</span>
           </div>
           <span className={`boot-pill ${failed ? 'is-failed' : ''}`}>
             <span className="boot-pill-dot" aria-hidden="true" />
-            {failed ? 'Connection paused' : 'Starting up'}
+            {failed ? t("common.connectionPaused") : t("common.startingUp")}
           </span>
         </div>
 
@@ -77,19 +79,14 @@ export default function BootScreen({ slow = false, error = null, onRetry }) {
             </div>
             <div className="boot-copy">
               <span className="boot-eyebrow">
-                <Database size={14} aria-hidden="true" /> Database still waking
-              </span>
-              <h1>The database is taking longer than expected</h1>
-              <p>
-                GTEX has not received a response yet. Nothing is lost — the database may still be
-                starting up in the background. Try again and we will keep waiting for it.
-              </p>
+                <Database size={14} aria-hidden="true" />{' '}{t("common.databaseStillWaking")}{' '}</span>
+              <h1>{t("common.theDatabaseIsTakingLongerThanExpected")}</h1>
+              <p>{t("common.gtexHasNotReceivedAResponseYet")}{' '}</p>
               {error?.message ? <p className="boot-error-detail">{error.message}</p> : null}
             </div>
             <div className="boot-actions">
               <button type="button" className="btn btn-primary" onClick={onRetry}>
-                <RefreshCw size={16} aria-hidden="true" /> Retry connection
-              </button>
+                <RefreshCw size={16} aria-hidden="true" />{' '}{t("common.retryConnection")}{' '}</button>
             </div>
           </>
         ) : (
@@ -103,10 +100,9 @@ export default function BootScreen({ slow = false, error = null, onRetry }) {
             </div>
             <div className="boot-copy">
               <span className="boot-eyebrow">
-                <Sparkles size={14} aria-hidden="true" /> Preparing GTEX
-              </span>
-              <h1>{stage.title}</h1>
-              <p>{stage.detail}</p>
+                <Sparkles size={14} aria-hidden="true" />{' '}{t("common.preparingGtex")}{' '}</span>
+              <h1>{t(stage.titleKey)}</h1>
+              <p>{t(stage.detailKey)}</p>
             </div>
 
             <div className="boot-progress" aria-hidden="true">
@@ -115,22 +111,19 @@ export default function BootScreen({ slow = false, error = null, onRetry }) {
 
             <div className="boot-steps" aria-hidden="true">
               <span className={activeStep >= 1 ? 'is-done' : 'is-active'}>
-                <ShieldCheck size={14} /> Secure session
-              </span>
+                <ShieldCheck size={14} />{' '}{t("common.secureSession")}{' '}</span>
               <span className={activeStep >= 2 ? 'is-done' : activeStep === 1 ? 'is-active' : ''}>
-                <Database size={14} /> Database
-              </span>
+                <Database size={14} />{' '}{t("common.database")}{' '}</span>
               <span className={activeStep >= 3 ? 'is-done' : activeStep === 2 ? 'is-active' : ''}>
-                <Sparkles size={14} /> Workspace
-              </span>
+                <Sparkles size={14} />{' '}{t("common.workspace")}{' '}</span>
             </div>
 
             <div className="boot-foot" aria-hidden="true">
-              <span>Elapsed {formatElapsed(elapsed)}</span>
-              <span>First load after idle can take a little longer — no need to refresh.</span>
+              <span>{t("common.elapsed")}{' '}{formatElapsed(elapsed)}</span>
+              <span>{t("common.firstLoadAfterIdleCanTakeA")}</span>
             </div>
             <span className="sr-only">
-              {stage.title}. {stage.detail}
+              {t(stage.titleKey)}. {t(stage.detailKey)}
             </span>
           </>
         )}

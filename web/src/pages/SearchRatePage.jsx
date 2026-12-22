@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, TrendingUp, Package, AlertTriangle } from 'lucide-react';
@@ -10,6 +11,7 @@ import Badge from '../components/Badge.jsx';
 import { TableSkeleton } from '../components/Loading.jsx';
 
 export default function SearchRatePage() {
+  const { t } = useTranslation();
   const { settings } = useMeta();
   const [searchParams, setSearchParams] = useSearchParams();
   const paramQ = searchParams.get('q') || '';
@@ -61,9 +63,9 @@ export default function SearchRatePage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Inventory lookup"
-        title="Search rate"
-        subtitle="Look up an item by name, manual code or barcode to see current purchase, sale, minimum and margin values."
+        eyebrow={t("reports.inventoryLookup")}
+        title={t("reports.searchRate")}
+        subtitle={t("reports.lookUpAnItemByNameManual")}
       />
 
       <div className="search-hero">
@@ -72,17 +74,17 @@ export default function SearchRatePage() {
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Scan a barcode or type an item name, code or barcode…"
-          aria-label="Search item rates"
+          placeholder={t("reports.scanABarcodeOrTypeAnItem")}
+          aria-label={t("reports.searchItemRates")}
           autoComplete="off"
           role="searchbox"
         />
-        {loading ? <span className="searching" role="status">Searching…</span> : null}
+        {loading ? <span className="searching" role="status">{t("reports.searching")}</span> : null}
       </div>
 
       <div className="search-rate-meta" aria-live="polite">
-        <span>{rows.length} result(s){debounced ? ` for “${debounced}”` : ' (showing first 50 active items)'}</span>
-        <span className="muted">Margin is calculated from purchase and sale price.</span>
+        <span>{rows.length}{' '}{t("reports.resultS")}{debounced ? t('reports.resultsForQuery', { query: debounced }) : t('reports.showingFirst50ActiveItems')}</span>
+        <span className="muted">{t("reports.marginIsCalculatedFromPurchaseAndSale")}</span>
       </div>
 
       <div className="table-card" aria-busy={loading}>
@@ -92,29 +94,29 @@ export default function SearchRatePage() {
           <div className="error-panel">
             <AlertTriangle size={20} aria-hidden="true" />
             <div>
-              <strong>Search failed</strong>
+              <strong>{t("reports.searchFailed")}</strong>
               <p>{error.message}</p>
             </div>
           </div>
         ) : rows.length === 0 ? (
           <EmptyState
             icon={Package}
-            title="No matching items"
-            message="Try a different item name, manual code or barcode."
+            title={t("reports.noMatchingItems")}
+            message={t("reports.tryADifferentItemNameManualCode")}
           />
         ) : (
           <div className="table-scroll">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th scope="col">Item</th>
-                  <th scope="col">Barcode</th>
-                  <th scope="col">Category / company</th>
-                  <th scope="col" className="num">Stock</th>
-                  <th scope="col" className="num">Purchase</th>
-                  <th scope="col" className="num">Sale</th>
-                  <th scope="col" className="num">Minimum</th>
-                  <th scope="col" className="num">Margin</th>
+                  <th scope="col">{t("reports.item")}</th>
+                  <th scope="col">{t("reports.barcode")}</th>
+                  <th scope="col">{t("reports.categoryCompany")}</th>
+                  <th scope="col" className="num">{t("reports.stock")}</th>
+                  <th scope="col" className="num">{t("reports.purchase")}</th>
+                  <th scope="col" className="num">{t("reports.sale")}</th>
+                  <th scope="col" className="num">{t("reports.minimum")}</th>
+                  <th scope="col" className="num">{t("reports.margin")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -124,7 +126,7 @@ export default function SearchRatePage() {
                       <Link to={`/items/${row.id}`} className="table-link">
                         {row.title}
                       </Link>
-                      <div className="muted small">{row.manual_code || 'No manual code'}</div>
+                      <div className="muted small">{row.manual_code || t('reports.noManualCode')}</div>
                     </td>
                     <td>{row.barcode || '—'}</td>
                     <td>

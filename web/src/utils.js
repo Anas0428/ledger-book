@@ -1,3 +1,6 @@
+import { useTranslation } from 'react-i18next';
+import { currentLanguage } from './i18n/index.js';
+
 export function formatMoney(value, currency = 'PKR', locale = 'en-PK') {
   const amount = Number(value || 0);
   try {
@@ -36,12 +39,14 @@ export function formatDateTime(value) {
   if (!value) return '—';
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
-  return d.toLocaleString('en-PK', {
+  const locale = currentLanguage() === 'ur' ? 'ur-PK' : 'en-PK';
+  return d.toLocaleString(locale, {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    numberingSystem: 'latn',
   });
 }
 

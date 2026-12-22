@@ -8,6 +8,7 @@ import { insertAccountMovement, ensureSystemAccount } from './accountService.js'
 import { insertStockMovement } from './masterService.js';
 import { saveSlip, cancelSlip, slipMetadata, renderSlipPdf } from './slipService.js';
 import { tradeBalances, previousPartyBalance } from './balanceService.js';
+import { normalizeLanguage } from '../i18n/index.js';
 
 const DOC = {
   sale: {
@@ -239,7 +240,7 @@ export async function listTrades(docType, params = {}, user) {
 }
 
 /** Render a draft (unsaved) slip preview for the current form values. */
-export async function previewTradePdf(docType, payload = {}, user) {
+export async function previewTradePdf(docType, payload = {}, user, lang = 'en') {
   const config = configFor(docType);
   assertWrite(config, user);
   const db = getDb();
@@ -296,6 +297,7 @@ export async function previewTradePdf(docType, payload = {}, user) {
     lines: storedLines,
     slipNo: `${config.prefix}-PREVIEW`,
     balances,
+    lang: normalizeLanguage(lang),
   });
   return {
     buffer,
@@ -369,7 +371,7 @@ async function nextDocumentNumber(config, id) {
   return `${config.prefix}-${String(Number(id)).padStart(6, '0')}`;
 }
 
-export async function createTrade(docType, payload = {}, user) {
+export async function createTrade(docType, payload = {}, user, lang = 'en') {
   const config = configFor(docType);
   assertWrite(config, user);
   const db = getDb();
@@ -552,7 +554,7 @@ export async function createTrade(docType, payload = {}, user) {
   let slip = null;
   let slipError = null;
   try {
-    slip = await saveSlip(docType, tradeId, user);
+    slip = await saveSlip(docType, tradeId, user, { lang: normalizeLanguage(lang) });
   } catch (error) {
     slipError = error?.message || 'Slip PDF generation failed.';
     try {
@@ -573,7 +575,7 @@ export async function createTrade(docType, payload = {}, user) {
   return { ...record, slip_error: slipError };
 }
 
-export async function updateTrade(docType, id, payload = {}, user) {
+export async function updateTrade(docType, id, payload = {}, user, lang = 'en') {
   const config = configFor(docType);
   assertWrite(config, user);
   const db = getDb();
@@ -840,6 +842,7 @@ export async function updateTrade(docType, id, payload = {}, user) {
       slip = await saveSlip(docType, tradeId, user, {
         regenerate: true,
         reason: cleanText(payload.reason) || 'Transaction edited',
+        lang: normalizeLanguage(lang),
       });
     } catch (error) {
       slipError = error?.message || 'Slip PDF regeneration failed.';

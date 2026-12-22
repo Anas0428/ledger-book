@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { Building2, Save, Loader2, AlertCircle, Info } from 'lucide-react';
 import { api } from '../api.js';
@@ -6,6 +7,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import ImageUpload from '../components/ImageUpload.jsx';
 import { Spinner } from '../components/Loading.jsx';
+import { useMetaT } from '../i18n/meta.js';
 
 const FIELDS = [
   { name: 'name', label: 'Company name', required: true, section: 'Identity', max: 200 },
@@ -39,6 +41,8 @@ function sections() {
 }
 
 export default function CompanyPage() {
+  const { t } = useTranslation();
+  const mt = useMetaT();
   const { refreshMeta, loadOptions } = useMeta();
   const { notify } = useToast();
   const [company, setCompany] = useState(null);
@@ -94,7 +98,7 @@ export default function CompanyPage() {
       const data = await api('/company', { method: 'PUT', body: payload });
       setCompany(data.company);
       setForm({ ...data.company });
-      notify('Company profile updated.');
+      notify(t('company.profileUpdated'));
       refreshMeta();
     } catch (error) {
       if (error.fields) setErrors(error.fields);
@@ -105,13 +109,13 @@ export default function CompanyPage() {
     }
   }
 
-  if (loading) return <Spinner label="Loading company profile…" />;
+  if (loading) return <Spinner label={t("company.loadingCompanyProfile")} />;
   if (!form) {
     return (
       <div className="error-panel">
         <AlertCircle size={20} />
         <div>
-          <strong>Could not load the company profile</strong>
+          <strong>{t("company.couldNotLoadTheCompanyProfile")}</strong>
           <p>{general}</p>
         </div>
       </div>
@@ -121,14 +125,14 @@ export default function CompanyPage() {
   return (
     <div className="form-page">
       <PageHeader
-        eyebrow="Administration"
-        title="Company profile"
-        subtitle="Business identity used across documents, exports and the application shell."
+        eyebrow={t("company.administration")}
+        title={t("company.companyProfile")}
+        subtitle={t("company.businessIdentityUsedAcrossDocumentsExportsAnd")}
         actions={
           canEdit ? (
             <button form="company-form" type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-              {saving ? 'Saving…' : 'Save profile'}
+              {saving ? t('common.saving') : t('company.saveProfile')}
             </button>
           ) : null
         }
@@ -136,8 +140,7 @@ export default function CompanyPage() {
 
       {!canEdit ? (
         <div className="alert alert-warning">
-          <Info size={18} /> Your role can view the company profile but cannot edit it.
-        </div>
+          <Info size={18} />{' '}{t("company.yourRoleCanViewTheCompanyProfile")}{' '}</div>
       ) : null}
       {general ? (
         <div className="alert alert-error">
@@ -150,16 +153,16 @@ export default function CompanyPage() {
           {form.logo_path ? <img src={`/api/uploads/${encodeURIComponent(form.logo_path)}`} alt="" /> : <Building2 size={26} />}
         </div>
         <div>
-          <strong>{form.name || 'Your company'}</strong>
-          <span>{[form.city, form.country].filter(Boolean).join(', ') || 'Add an address and contact details.'}</span>
+          <strong>{form.name || t('company.yourCompany')}</strong>
+          <span>{[form.city, form.country].filter(Boolean).join(', ') || t('company.addAnAddressAndContactDetails')}</span>
         </div>
-        <span className="muted small">Updated {company?.updated_at ? new Date(company.updated_at).toLocaleString('en-PK') : '—'}</span>
+        <span className="muted small">{t("company.updated")}{' '}{company?.updated_at ? new Date(company.updated_at).toLocaleString('en-PK') : '—'}</span>
       </div>
 
       <form id="company-form" onSubmit={submit} autoComplete="off">
         {sections().map((section) => (
           <section className="form-card" key={section.name}>
-            <h2>{section.name}</h2>
+            <h2>{mt(section.name)}</h2>
             <div className="form-grid">
               {section.fields.map((field) => (
                 <label
@@ -167,7 +170,7 @@ export default function CompanyPage() {
                   className={`field ${field.type === 'textarea' ? 'field-full' : ''} ${errors[field.name] ? 'has-error' : ''}`}
                 >
                   <span className="field-label">
-                    {field.label}
+                    {mt(field.label)}
                     {field.required ? <em>*</em> : null}
                   </span>
                   {field.type === 'textarea' ? (
@@ -213,7 +216,7 @@ export default function CompanyPage() {
                       ))}
                     </datalist>
                   ) : null}
-                  {field.help ? <span className="hint">{field.help}</span> : null}
+                  {field.help ? <span className="hint">{mt(field.help)}</span> : null}
                   {errors[field.name] ? <span className="field-error">{errors[field.name]}</span> : null}
                 </label>
               ))}
@@ -222,21 +225,21 @@ export default function CompanyPage() {
         ))}
 
         <section className="form-card">
-          <h2>Branding</h2>
+          <h2>{t("company.branding")}</h2>
           <ImageUpload
             value={form.logo_path}
             onChange={(value) => setField('logo_path', value)}
             disabled={!canEdit || saving}
-            label="Upload company logo"
+            label={t("company.uploadCompanyLogo")}
           />
         </section>
 
         {canEdit ? (
           <div className="form-actions">
-            <span className="hint">Changes are written to the audit trail.</span>
+            <span className="hint">{t("company.changesAreWrittenToTheAuditTrail")}</span>
             <button type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-              {saving ? 'Saving…' : 'Save profile'}
+              {saving ? t('common.saving') : t('company.saveProfile')}
             </button>
           </div>
         ) : null}

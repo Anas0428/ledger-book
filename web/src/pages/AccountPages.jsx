@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Landmark, ArrowDownLeft, ArrowUpRight, Loader2, AlertCircle, Plus, RefreshCw, Edit3 } from 'lucide-react';
@@ -11,6 +12,7 @@ import Pagination from '../components/Pagination.jsx';
 import ResourceForm from '../components/ResourceForm.jsx';
 import { Spinner } from '../components/Loading.jsx';
 import { formatDateTime, formatMoney } from '../utils.js';
+import { useMetaT } from '../i18n/meta.js';
 
 const TONES = { Asset: 'blue', Liability: 'amber', Equity: 'purple', Income: 'green', Expense: 'red', Shareholder: 'teal' };
 
@@ -27,6 +29,8 @@ export function AccountFormPage({ basePath = '/accounts' }) {
 }
 
 export function AccountLedgerPage({ listPath = '/accounts', basePath = '/accounts' }) {
+  const { t } = useTranslation();
+  const mt = useMetaT();
   const { id } = useParams();
   const { has } = useAuth();
   const { settings } = useMeta();
@@ -61,7 +65,7 @@ export function AccountLedgerPage({ listPath = '/accounts', basePath = '/account
     if (saving) return;
     const amount = Number(form.amount);
     if (!amount || amount <= 0) {
-      setFormError('Enter an amount greater than zero.');
+      setFormError(t('accounts.enterAmountGreaterThanZero'));
       return;
     }
     setSaving(true);
@@ -74,7 +78,7 @@ export function AccountLedgerPage({ listPath = '/accounts', basePath = '/account
       setData(result);
       setForm({ amount: '', direction: form.direction, note: '' });
       setPage(1);
-      notify('Account movement posted.');
+      notify(t('accounts.accountMovementPosted'));
     } catch (err) {
       setFormError(err.message);
       notify(err.message, 'error');
@@ -83,18 +87,16 @@ export function AccountLedgerPage({ listPath = '/accounts', basePath = '/account
     }
   }
 
-  if (loading && !data) return <Spinner label="Loading account ledger…" />;
+  if (loading && !data) return <Spinner label={t("accounts.loadingAccountLedger")} />;
   if (error && !data) {
     return (
       <div className="error-panel">
         <AlertCircle size={20} />
         <div>
-          <strong>Could not load the account</strong>
+          <strong>{t("accounts.couldNotLoadTheAccount")}</strong>
           <p>{error.message}</p>
         </div>
-        <Link to={listPath} className="btn btn-secondary">
-          Back to list
-        </Link>
+        <Link to={listPath} className="btn btn-secondary">{t("accounts.backToList")}{' '}</Link>
       </div>
     );
   }
@@ -105,16 +107,15 @@ export function AccountLedgerPage({ listPath = '/accounts', basePath = '/account
   return (
     <div>
       <PageHeader
-        eyebrow="Chart of accounts"
+        eyebrow={t("accounts.chartOfAccounts")}
         title={account.title}
-        subtitle={account.code ? `Account code ${account.code}` : 'Account ledger and balance movements'}
+        subtitle={account.code ? t('accounts.accountCodeSubtitle', { code: account.code }) : t('accounts.ledgerAndBalanceMovements')}
         backTo={listPath}
-        backLabel="Back to accounts"
+        backLabel={t('accounts.backToAccounts')}
         actions={
           canWrite ? (
             <Link to={`${basePath}/${account.id}/edit`} className="btn btn-secondary">
-              <Edit3 size={16} /> Edit account
-            </Link>
+              <Edit3 size={16} />{' '}{t("accounts.editAccount")}{' '}</Link>
           ) : null
         }
       />
@@ -126,24 +127,22 @@ export function AccountLedgerPage({ listPath = '/accounts', basePath = '/account
           </span>
           <div>
             <div className="account-tags">
-              <Badge tone={TONES[account.classification] || 'gray'}>{account.classification}</Badge>
-              {account.is_expense ? <Badge tone="red">Expense</Badge> : null}
-              {account.is_shareholder ? <Badge tone="teal">Shareholder</Badge> : null}
-              {!account.active ? <Badge tone="gray">Archived</Badge> : null}
+              <Badge tone={TONES[account.classification] || 'gray'}>{mt(account.classification)}</Badge>
+              {account.is_expense ? <Badge tone="red">{t("accounts.expense")}</Badge> : null}
+              {account.is_shareholder ? <Badge tone="teal">{t("accounts.shareholder")}</Badge> : null}
+              {!account.active ? <Badge tone="gray">{t("accounts.archived")}</Badge> : null}
             </div>
             <h2>{account.title}</h2>
-            <p>{account.parent_label ? `Parent account: ${account.parent_label}` : 'Top-level account'}</p>
+            <p>{account.parent_label ? t('accounts.parentAccount', { name: account.parent_label }) : t('accounts.topLevelAccount')}</p>
           </div>
         </div>
         <div className="account-balance">
-          <span>Current balance · {totals.normal_side} normal</span>
+          <span>{t("accounts.currentBalance")}{' '}{mt(totals.normal_side)}{' '}{t("accounts.normal")}</span>
           <strong className={totals.balance < 0 ? 'text-warning' : ''}>{formatMoney(totals.balance, currency)}</strong>
           <div className="balance-split">
-            <span>
-              Debit <strong>{formatMoney(totals.debit, currency)}</strong>
+            <span>{t("accounts.debit")}{' '}<strong>{formatMoney(totals.debit, currency)}</strong>
             </span>
-            <span>
-              Credit <strong>{formatMoney(totals.credit, currency)}</strong>
+            <span>{t("accounts.credit")}{' '}<strong>{formatMoney(totals.credit, currency)}</strong>
             </span>
           </div>
         </div>
@@ -151,16 +150,16 @@ export function AccountLedgerPage({ listPath = '/accounts', basePath = '/account
 
       <div className="detail-grid three">
         <div>
-          <span>Opening balance</span>
+          <span>{t("accounts.openingBalance")}</span>
           <strong>{formatMoney(account.opening_balance, currency)}</strong>
         </div>
         <div>
-          <span>Movements</span>
+          <span>{t("accounts.movements")}</span>
           <strong>{data.total.toLocaleString()}</strong>
         </div>
         <div>
-          <span>Classification</span>
-          <strong>{account.classification}</strong>
+          <span>{t("accounts.classification")}</span>
+          <strong>{mt(account.classification)}</strong>
         </div>
       </div>
 
@@ -169,9 +168,8 @@ export function AccountLedgerPage({ listPath = '/accounts', basePath = '/account
           <div className="panel-head">
             <div>
               <h2>
-                <Plus size={17} /> Post a balance movement
-              </h2>
-              <p>Movements are append-only and recorded with actor, time and optional note.</p>
+                <Plus size={17} />{' '}{t("accounts.postABalanceMovement")}{' '}</h2>
+              <p>{t("accounts.movementsAreAppendOnlyAndRecordedWith")}</p>
             </div>
           </div>
           {formError ? (
@@ -181,7 +179,7 @@ export function AccountLedgerPage({ listPath = '/accounts', basePath = '/account
           ) : null}
           <form className="movement-form" onSubmit={postMovement}>
             <label className="field">
-              <span className="field-label">Amount</span>
+              <span className="field-label">{t("accounts.amount")}</span>
               <input
                 type="number"
                 min="0.01"
@@ -192,23 +190,23 @@ export function AccountLedgerPage({ listPath = '/accounts', basePath = '/account
               />
             </label>
             <label className="field">
-              <span className="field-label">Direction</span>
+              <span className="field-label">{t("accounts.direction")}</span>
               <select value={form.direction} onChange={(e) => setForm({ ...form, direction: e.target.value })}>
-                <option value="debit">Debit</option>
-                <option value="credit">Credit</option>
+                <option value="debit">{t("accounts.debit")}</option>
+                <option value="credit">{t("accounts.credit")}</option>
               </select>
             </label>
             <label className="field movement-note">
-              <span className="field-label">Note</span>
+              <span className="field-label">{t("accounts.note")}</span>
               <input
                 value={form.note}
                 onChange={(e) => setForm({ ...form, note: e.target.value })}
-                placeholder="Purpose of this movement"
+                placeholder={t("accounts.purposeOfThisMovement")}
               />
             </label>
             <button type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}
-              {saving ? 'Posting…' : 'Post movement'}
+              {saving ? t('accounts.posting') : t('accounts.postMovement')}
             </button>
           </form>
         </section>
@@ -217,26 +215,26 @@ export function AccountLedgerPage({ listPath = '/accounts', basePath = '/account
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>Ledger movements</h2>
-            <p>Newest first. Opening balances are shown as their own movement.</p>
+            <h2>{t("accounts.ledgerMovements")}</h2>
+            <p>{t("accounts.newestFirstOpeningBalancesAreShownAs")}</p>
           </div>
-          <button type="button" className="icon-btn" onClick={load} title="Refresh" aria-label="Refresh ledger movements">
+          <button type="button" className="icon-btn" onClick={load} title={t("accounts.refresh")} aria-label={t("accounts.refreshLedgerMovements")}>
             <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" />
           </button>
         </div>
         {!data.movements.length ? (
-          <p className="panel-empty">No movements have been posted to this account.</p>
+          <p className="panel-empty">{t("accounts.noMovementsHaveBeenPostedToThis")}</p>
         ) : (
           <div className="table-scroll">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>When</th>
-                  <th>Direction</th>
-                  <th className="num">Amount</th>
-                  <th>Source</th>
-                  <th>Note</th>
-                  <th>User</th>
+                  <th>{t("accounts.when")}</th>
+                  <th>{t("accounts.direction")}</th>
+                  <th className="num">{t("accounts.amount")}</th>
+                  <th>{t("accounts.source")}</th>
+                  <th>{t("accounts.note")}</th>
+                  <th>{t("accounts.user")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -246,13 +244,13 @@ export function AccountLedgerPage({ listPath = '/accounts', basePath = '/account
                     <td>
                       <Badge tone={movement.direction === 'debit' ? 'blue' : 'amber'}>
                         {movement.direction === 'debit' ? <ArrowDownLeft size={13} /> : <ArrowUpRight size={13} />}
-                        {movement.direction}
+                        {mt(movement.direction)}
                       </Badge>
                     </td>
                     <td className="num strong">{formatMoney(movement.amount, currency)}</td>
-                    <td>{movement.source}</td>
+                    <td>{mt(movement.source)}</td>
                     <td>{movement.note || '—'}</td>
-                    <td>{movement.user_name || 'system'}</td>
+                    <td>{movement.user_name || t('common.system')}</td>
                   </tr>
                 ))}
               </tbody>

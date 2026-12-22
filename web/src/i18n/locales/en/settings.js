@@ -1,0 +1,23 @@
+export default {
+  "loadingSettings": "Loading settings…",
+  "administration": "Administration",
+  "miscSettings": "Misc. settings",
+  "validationRulesLocaleItemLabelsSecurityPolicy": "Validation rules, locale, item labels, security policy and backup behaviour.",
+  "yourRoleCanViewSettingsButCannot": "Your role can view settings but cannot change them.",
+  "localDataStore": "Local data store",
+  "theDatabaseAttachmentsAndBackupsStayOn": "The database, attachments and backups stay on this workstation.",
+  "databaseFile": "Database file",
+  "network": "Network",
+  "offlineFirstNoExternalServices": "Offline-first · no external services",
+  "settingsStartupDashboard": "Settings startup dashboard",
+  "settings": "Settings",
+  "everyAdministrativeMasterDataInventoryAndAccount": "Every administrative, master-data, inventory and account module available on this workstation.",
+  "modules": "modules",
+  "restrictedForYourRole": "Restricted for your role",
+  "languageDescription": "Choose the language used across the application, forms, messages and printed documents.",
+  "settingsSaved": "Settings saved.",
+  "saveSettings": "Save settings",
+  "enabled": "Enabled",
+  "disabled": "Disabled",
+  "resolvedByLocalService": "Resolved by the local service"
+};

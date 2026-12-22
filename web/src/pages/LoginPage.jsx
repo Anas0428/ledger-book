@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, Eye, EyeOff, Lock, ShieldCheck, WifiOff, Database, AlertCircle, Loader2 } from 'lucide-react';
@@ -5,6 +6,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import BootScreen from '../components/BootScreen.jsx';
 
 export default function LoginPage() {
+  const { t } = useTranslation();
   const { user, login, checking, bootError, bootSlow, retryBoot } = useAuth();
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
@@ -53,27 +55,21 @@ export default function LoginPage() {
           <div className="brand-mark large">
             <BookOpen size={28} />
           </div>
-          <span>GTEX</span>
+          <span>{t("auth.gtex")}</span>
         </div>
         <div className="login-hero">
-          <h1>Run the business from one reliable local ledger.</h1>
-          <p>
-            Customer, supplier, employee and item masters, stock audits, account movements and exports — all stored on
-            this computer, all working without an internet connection.
-          </p>
+          <h1>{t("auth.runTheBusinessFromOneReliableLocal")}</h1>
+          <p>{t("auth.customerSupplierEmployeeAndItemMastersStock")}{' '}</p>
           <ul className="login-points">
             <li>
-              <WifiOff size={18} /> Offline-first local data store
-            </li>
+              <WifiOff size={18} />{' '}{t("auth.offlineFirstLocalDataStore")}{' '}</li>
             <li>
-              <ShieldCheck size={18} /> Role-based access and audit history
-            </li>
+              <ShieldCheck size={18} />{' '}{t("auth.roleBasedAccessAndAuditHistory")}{' '}</li>
             <li>
-              <Database size={18} /> Verified backups with restore
-            </li>
+              <Database size={18} />{' '}{t("auth.verifiedBackupsWithRestore")}{' '}</li>
           </ul>
         </div>
-        <div className="login-foot">GTEX v1.0 · Local-first business management system</div>
+        <div className="login-foot">{t("auth.gtexV10LocalFirstBusinessManagement")}</div>
       </div>
 
       <div className="login-form-panel">
@@ -83,8 +79,8 @@ export default function LoginPage() {
               <Lock size={20} />
             </div>
             <div>
-              <h2>Sign in</h2>
-              <p>Use your local GTEX account.</p>
+              <h2>{t("auth.signIn")}</h2>
+              <p>{t("auth.useYourLocalGtexAccount")}</p>
             </div>
           </div>
 
@@ -96,33 +92,33 @@ export default function LoginPage() {
           ) : null}
 
           <label className="field">
-            <span className="field-label">Username</span>
+            <span className="field-label">{t("auth.username")}</span>
             <input
               autoFocus
               autoComplete="off"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Enter username"
+              placeholder={t("auth.enterUsername")}
               required
             />
           </label>
 
           <label className="field">
-            <span className="field-label">Password</span>
+            <span className="field-label">{t("auth.password")}</span>
             <div className="password-wrap">
               <input
                 type={show ? 'text' : 'password'}
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
+                placeholder={t("auth.enterPassword")}
                 required
               />
               <button
                 type="button"
                 className="icon-btn password-toggle"
                 onClick={() => setShow((v) => !v)}
-                aria-label={show ? 'Hide password' : 'Show password'}
+                aria-label={show ? t('auth.hidePassword') : t('auth.showPassword')}
               >
                 {show ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
@@ -131,7 +127,7 @@ export default function LoginPage() {
 
           <button type="submit" className={`btn btn-primary btn-block save-btn ${busy ? 'is-busy' : ''}`} disabled={busy}>
             {busy ? <Loader2 size={17} className="spin" aria-hidden="true" /> : <Lock size={17} aria-hidden="true" />}
-            {busy ? (slow ? 'Waking database…' : 'Signing in…') : 'Sign in'}
+            {busy ? (slow ? t('auth.wakingTheDatabase') : t('auth.signingIn')) : t('auth.signIn')}
             {busy ? <span className="save-progress" aria-hidden="true" /> : null}
           </button>
 
@@ -143,19 +139,16 @@ export default function LoginPage() {
                 <span />
               </span>
               <span>
-                <strong>Waking the database…</strong> signing you in automatically as soon as it is ready.
-              </span>
+                <strong>{t("auth.wakingTheDatabase")}</strong>{' '}{t("auth.signingYouInAutomaticallyAsSoonAs")}{' '}</span>
             </div>
           ) : null}
 
           <div className="login-hint">
-            <strong>First run</strong>
-            <span>Sign in with the administrator account created during setup, then change the password from the user menu.</span>
+            <strong>{t("auth.firstRun")}</strong>
+            <span>{t("auth.signInWithTheAdministratorAccountCreated")}</span>
           </div>
         </form>
-        <div className="login-legal">
-          Data remains on this workstation unless you create an export or backup.
-        </div>
+        <div className="login-legal">{t("auth.dataRemainsOnThisWorkstationUnlessYou")}{' '}</div>
       </div>
     </div>
   );

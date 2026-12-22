@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -22,12 +23,14 @@ import { ALL_MODULES } from '../modules.js';
 import PageHeader from '../components/PageHeader.jsx';
 import { Spinner } from '../components/Loading.jsx';
 import Badge from '../components/Badge.jsx';
+import { useMetaT } from '../i18n/meta.js';
+import { currentLanguage } from '../i18n/index.js';
 
-function greeting() {
+function greeting(t) {
   const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
+  if (hour < 12) return t('dashboard.goodMorning');
+  if (hour < 17) return t('dashboard.goodAfternoon');
+  return t('dashboard.goodEvening');
 }
 
 const ACTION_LABELS = {
@@ -66,6 +69,8 @@ const ACTION_TONES = {
 };
 
 export default function DashboardPage() {
+  const { t } = useTranslation();
+  const mt = useMetaT();
   const { user, has } = useAuth();
   const { company, settings } = useMeta();
   const [data, setData] = useState(null);
@@ -86,60 +91,58 @@ export default function DashboardPage() {
       <div className="error-panel">
         <AlertTriangle size={20} />
         <div>
-          <strong>Could not load the dashboard</strong>
+          <strong>{t("dashboard.couldNotLoadTheDashboard")}</strong>
           <p>{error.message}</p>
         </div>
-        <button type="button" className="btn btn-secondary" onClick={() => window.location.reload()}>
-          Retry
-        </button>
+        <button type="button" className="btn btn-secondary" onClick={() => window.location.reload()}>{t("dashboard.retry")}{' '}</button>
       </div>
     );
   }
 
-  if (!data) return <Spinner label="Loading dashboard…" />;
+  if (!data) return <Spinner label={t("dashboard.loadingDashboard")} />;
 
   const currency = settings.currency || 'PKR';
   const stats = [
     {
-      label: 'Customers',
+      label: mt('Customers'),
       value: data.counts.customers,
       icon: Users,
       tone: 'blue',
       to: '/customers',
-      foot: 'Customer master',
+      foot: mt('Customer master'),
     },
     {
-      label: 'Suppliers',
+      label: mt('Suppliers'),
       value: data.counts.suppliers,
       icon: Truck,
       tone: 'teal',
       to: '/suppliers',
-      foot: 'Supplier master',
+      foot: mt('Supplier master'),
     },
     {
-      label: 'Items',
+      label: mt('Items'),
       value: data.counts.items,
       icon: Package,
       tone: 'purple',
       to: '/items',
-      foot: `${data.counts.low_stock} below threshold`,
+      foot: t('dashboard.belowThreshold', { count: data.counts.low_stock }),
     },
     {
-      label: 'Inventory value',
+      label: mt('Inventory value'),
       value: formatMoney(data.inventory_value, currency),
       icon: Wallet,
       tone: 'green',
       to: '/reports/items',
-      foot: 'At purchase price',
+      foot: mt('At purchase price'),
       wide: true,
     },
     {
-      label: 'Draft audits',
+      label: mt('Draft audits'),
       value: data.counts.stock_audits_draft,
       icon: ClipboardCheck,
       tone: 'amber',
       to: '/stock-audits',
-      foot: 'Awaiting finalization',
+      foot: mt('Awaiting finalization'),
     },
   ];
 
@@ -152,17 +155,21 @@ export default function DashboardPage() {
   return (
     <div className="dashboard">
       <PageHeader
-        eyebrow={new Date().toLocaleDateString('en-PK', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-        title={`${greeting()}, ${data.greeting_name || user?.full_name}`}
-        subtitle="Here is the current position of your local ledger."
+        eyebrow={new Date().toLocaleDateString(currentLanguage() === 'ur' ? 'ur-PK' : 'en-PK', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+          numberingSystem: 'latn',
+        })}
+        title={`${greeting(t)}, ${data.greeting_name || user?.full_name}`}
+        subtitle={t("dashboard.hereIsTheCurrentPositionOfYour")}
         actions={
           <>
             <Link to="/customers/new" className="btn btn-secondary">
-              <UserPlus size={16} /> New customer
-            </Link>
+              <UserPlus size={16} />{' '}{t("dashboard.newCustomer")}{' '}</Link>
             <Link to="/items/new" className="btn btn-primary">
-              <Plus size={16} /> New item
-            </Link>
+              <Plus size={16} />{' '}{t("dashboard.newItem")}{' '}</Link>
           </>
         }
       />
@@ -171,10 +178,10 @@ export default function DashboardPage() {
         <Link to="/reports/demand" className="alert alert-warning alert-link">
           <AlertTriangle size={18} />
           <div>
-            <strong>{data.counts.low_stock} item(s) are at or below their minimum quantity.</strong>
-            <p>Open the demand list to review reorder requirements.</p>
+            <strong>{data.counts.low_stock}{' '}{t("dashboard.itemSAreAtOrBelowTheir")}</strong>
+            <p>{t("dashboard.openTheDemandListToReviewReorder")}</p>
           </div>
-          <ArrowRight size={18} />
+          <ArrowRight size={18} className="rtl-flip" />
         </Link>
       ) : null}
 
@@ -191,7 +198,7 @@ export default function DashboardPage() {
                 <strong>{typeof stat.value === 'number' ? stat.value.toLocaleString() : stat.value}</strong>
                 <small>{stat.foot}</small>
               </div>
-              <ArrowRight size={16} className="stat-arrow" />
+              <ArrowRight size={16} className="stat-arrow rtl-flip" />
             </Link>
           );
         })}
@@ -201,11 +208,10 @@ export default function DashboardPage() {
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h2>Quick access</h2>
-              <p>Frequently used modules from the Settings dashboard.</p>
+              <h2>{t("dashboard.quickAccess")}</h2>
+              <p>{t("dashboard.frequentlyUsedModulesFromTheSettingsDashboard")}</p>
             </div>
-            <Link to="/settings" className="btn btn-ghost btn-sm">
-              All settings <ArrowRight size={14} />
+            <Link to="/settings" className="btn btn-ghost btn-sm">{t("dashboard.allSettings")}{' '}<ArrowRight size={14} className="rtl-flip" />
             </Link>
           </div>
           <div className="quick-grid">
@@ -217,8 +223,8 @@ export default function DashboardPage() {
                     <Icon size={19} />
                   </span>
                   <span>
-                    <strong>{module.label}</strong>
-                    <small>{module.desc}</small>
+                    <strong>{mt(module.label)}</strong>
+                    <small>{mt(module.desc)}</small>
                   </span>
                 </Link>
               );
@@ -229,12 +235,11 @@ export default function DashboardPage() {
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h2>Recent activity</h2>
-              <p>Latest auditable changes across the ledger.</p>
+              <h2>{t("dashboard.recentActivity")}</h2>
+              <p>{t("dashboard.latestAuditableChangesAcrossTheLedger")}</p>
             </div>
             {has('audit.read') ? (
-              <Link to="/audit" className="btn btn-ghost btn-sm">
-                Audit trail <ArrowRight size={14} />
+              <Link to="/audit" className="btn btn-ghost btn-sm">{t("dashboard.auditTrail")}{' '}<ArrowRight size={14} className="rtl-flip" />
               </Link>
             ) : null}
           </div>
@@ -248,8 +253,14 @@ export default function DashboardPage() {
                   <div className="activity-copy">
                     <div>
                       <strong>{event.actor_name}</strong>{' '}
-                      <span className="muted">{event.action_label || ACTION_LABELS[event.action] || event.action}</span>{' '}
-                      <Badge tone={ACTION_TONES[event.action] || 'gray'}>{entityLabel(event.entity)}</Badge>
+                      <span className="muted">
+                        {event.action_label
+                          ? mt(event.action_label)
+                          : ACTION_LABELS[event.action]
+                            ? mt(ACTION_LABELS[event.action])
+                            : event.action}
+                      </span>{' '}
+                      <Badge tone={ACTION_TONES[event.action] || 'gray'}>{mt(entityLabel(event.entity))}</Badge>
                     </div>
                     <small>{formatDateTime(event.at)}</small>
                   </div>
@@ -259,7 +270,7 @@ export default function DashboardPage() {
           ) : (
             <div className="panel-empty">
               <History size={20} />
-              <p>No activity yet. Start by creating a customer or item.</p>
+              <p>{t("dashboard.noActivityYetStartByCreatingA")}</p>
             </div>
           )}
         </section>
@@ -269,11 +280,10 @@ export default function DashboardPage() {
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h2>Shortcut links</h2>
-              <p>Configured in Shortcut Links settings.</p>
+              <h2>{t("dashboard.shortcutLinks")}</h2>
+              <p>{t("dashboard.configuredInShortcutLinksSettings")}</p>
             </div>
-            <Link to="/shortcuts" className="btn btn-ghost btn-sm">
-              Manage <ArrowRight size={14} />
+            <Link to="/shortcuts" className="btn btn-ghost btn-sm">{t("dashboard.manage")}{' '}<ArrowRight size={14} className="rtl-flip" />
             </Link>
           </div>
           <div className="shortcut-grid">
@@ -284,7 +294,7 @@ export default function DashboardPage() {
                 </Link>
               ))
             ) : (
-              <p className="muted">No shortcut links configured.</p>
+              <p className="muted">{t("dashboard.noShortcutLinksConfigured")}</p>
             )}
           </div>
         </section>
@@ -292,34 +302,33 @@ export default function DashboardPage() {
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h2>Company</h2>
+              <h2>{t("dashboard.company")}</h2>
               <p>{company?.name || data.company?.name || 'GTEX'}</p>
             </div>
-            <Link to="/company" className="btn btn-ghost btn-sm">
-              Edit profile <ArrowRight size={14} />
+            <Link to="/company" className="btn btn-ghost btn-sm">{t("dashboard.editProfile")}{' '}<ArrowRight size={14} className="rtl-flip" />
             </Link>
           </div>
           <div className="company-snapshot">
             <div>
-              <span>Currency</span>
+              <span>{t("dashboard.currency")}</span>
               <strong>{currency}</strong>
             </div>
             <div>
-              <span>Locale</span>
+              <span>{t("dashboard.locale")}</span>
               <strong>{settings.locale || 'en-PK'}</strong>
             </div>
             <div>
-              <span>Users</span>
+              <span>{t("dashboard.users")}</span>
               <strong>{data.counts.users}</strong>
             </div>
             <div>
-              <span>Categories</span>
+              <span>{t("dashboard.categories")}</span>
               <strong>{data.counts.categories}</strong>
             </div>
           </div>
           <div className="hint-row">
             <ReceiptText size={15} />
-            <span>All data is stored locally and works without internet access.</span>
+            <span>{t("dashboard.allDataIsStoredLocallyAndWorks")}</span>
           </div>
         </section>
       </div>

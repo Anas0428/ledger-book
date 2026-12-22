@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -24,24 +25,43 @@ import Modal from '../components/Modal.jsx';
 import Pagination from '../components/Pagination.jsx';
 import { Spinner } from '../components/Loading.jsx';
 import { formatDate, formatDateTime, formatMoney, firstOfMonthInput, todayInput } from '../utils.js';
+import { useMetaT } from '../i18n/meta.js';
 
 const SORTABLE = [
-  { key: 'date', label: 'Date' },
-  { key: 'account_code', label: 'Code' },
-  { key: 'account_name', label: 'Account name' },
-  { key: 'narration', label: 'Narration' },
-  { key: 'reference', label: 'Reference' },
-  { key: 'voucher_no', label: 'Voucher serial' },
-  { key: 'debit', label: 'Debit', num: true },
-  { key: 'credit', label: 'Credit', num: true },
+  { key: 'date', labelKey: 'date' },
+  { key: 'account_code', labelKey: 'code' },
+  { key: 'account_name', labelKey: 'accountName' },
+  { key: 'narration', labelKey: 'narration' },
+  { key: 'reference', labelKey: 'reference' },
+  { key: 'voucher_no', labelKey: 'voucherSerialNumber' },
+  { key: 'debit', labelKey: 'debit', num: true },
+  { key: 'credit', labelKey: 'credit', num: true },
 ];
 
+const STATUS_LABEL_KEYS = {
+  posted: 'ledger.allStatusesPosted',
+  draft: 'ledger.allStatusesDraft',
+  reversed: 'ledger.allStatusesReversed',
+};
+
+const SOURCE_LABEL_KEYS = {
+  sale: 'ledger.sourceSale',
+  purchase: 'ledger.sourcePurchase',
+  opening: 'ledger.sourceOpening',
+  opening_adjustment: 'ledger.sourceOpeningAdjustment',
+  manual: 'ledger.sourceManual',
+  reversal: 'ledger.sourceReversal',
+  sale_cancel: 'ledger.sourceSaleCancel',
+  purchase_cancel: 'ledger.sourcePurchaseCancel',
+};
+
 function SortHeader({ column, sort, dir, onSort }) {
+  const { t } = useTranslation();
   const active = sort === column.key;
   return (
     <th className={`${column.num ? 'num' : ''} sortable ${active ? 'sorted' : ''}`}>
       <button type="button" onClick={() => onSort(column.key)}>
-        {column.label}
+        {t(`ledger.${column.labelKey}`)}
         {active ? <span className="sort-indicator">{dir === 'asc' ? ' ^' : ' v'}</span> : null}
       </button>
     </th>
@@ -49,6 +69,7 @@ function SortHeader({ column, sort, dir, onSort }) {
 }
 
 function VoucherModal({ accounts, initial, onClose, onSaved }) {
+  const { t } = useTranslation();
   const { notify } = useToast();
   const editMode = Boolean(initial?.id);
   const [form, setForm] = useState({
@@ -90,7 +111,7 @@ function VoucherModal({ accounts, initial, onClose, onSaved }) {
         method: editMode ? 'PUT' : 'POST',
         body: payload,
       });
-      notify(editMode ? 'General voucher updated.' : 'General voucher created.');
+      notify(editMode ? t('ledger.voucherUpdated') : t('ledger.voucherCreated'));
       onSaved();
     } catch (err) {
       setError(err);
@@ -102,17 +123,15 @@ function VoucherModal({ accounts, initial, onClose, onSaved }) {
 
   return (
     <Modal
-      title={editMode ? `Edit voucher ${initial.voucher_no}` : 'New general voucher'}
-      subtitle="Each general voucher has a unique serial number that can be searched, edited and traced in the General Ledger."
+      title={editMode ? t('ledger.editVoucherTitle', { no: initial.voucher_no }) : t('ledger.newGeneralVoucher')}
+      subtitle={t("ledger.eachGeneralVoucherHasAUniqueSerial")}
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
-          </button>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>{t("ledger.cancel")}{' '}</button>
           <button type="submit" form="voucher-form" className="btn btn-primary" disabled={saving}>
             {saving ? <Loader2 size={15} className="spin" /> : editMode ? <Edit3 size={15} /> : <Plus size={15} />}
-            {saving ? 'Saving...' : editMode ? 'Save voucher' : 'Create voucher'}
+            {saving ? t('ledger.saving') : editMode ? t('ledger.saveVoucher') : t('ledger.createVoucher')}
           </button>
         </>
       }
@@ -125,17 +144,16 @@ function VoucherModal({ accounts, initial, onClose, onSaved }) {
       <form id="voucher-form" onSubmit={submit}>
         <div className="form-grid two">
           <label className={`field ${fieldErrors.voucher_no ? 'has-error' : ''}`}>
-            <span className="field-label">Voucher serial number</span>
+            <span className="field-label">{t("ledger.voucherSerialNumber")}</span>
             <input
               value={form.voucher_no}
               onChange={(e) => update('voucher_no', e.target.value)}
-              placeholder={editMode ? 'Enter voucher serial number' : 'Leave blank to generate automatically'}
+              placeholder={editMode ? t('ledger.enterVoucherSerial') : t('ledger.leaveBlankAuto')}
             />
             {fieldErrors.voucher_no ? <span className="field-error">{fieldErrors.voucher_no}</span> : null}
           </label>
           <label className={`field ${fieldErrors.transaction_date ? 'has-error' : ''}`}>
-            <span className="field-label">
-              Date <em>*</em>
+            <span className="field-label">{t("ledger.date")}{' '}<em>*</em>
             </span>
             <input
               type="date"
@@ -148,42 +166,39 @@ function VoucherModal({ accounts, initial, onClose, onSaved }) {
             ) : null}
           </label>
           <label className={`field ${fieldErrors.account_id ? 'has-error' : ''}`}>
-            <span className="field-label">
-              Account <em>*</em>
+            <span className="field-label">{t("ledger.account")}{' '}<em>*</em>
             </span>
             <select
               value={form.account_id}
               onChange={(e) => update('account_id', e.target.value)}
               required
             >
-              <option value="">Select account...</option>
+              <option value="">{t("ledger.selectAccount")}</option>
               {accounts.map((account) => (
                 <option key={account.id} value={account.id}>
                   {account.code ? `${account.code} - ` : ''}
                   {account.title}
-                  {!account.active ? ' (archived)' : ''}
+                  {!account.active ? t('ledger.archivedSuffix') : ''}
                 </option>
               ))}
             </select>
             {fieldErrors.account_id ? <span className="field-error">{fieldErrors.account_id}</span> : null}
           </label>
           <label className={`field ${fieldErrors.direction ? 'has-error' : ''}`}>
-            <span className="field-label">
-              Direction <em>*</em>
+            <span className="field-label">{t("ledger.direction")}{' '}<em>*</em>
             </span>
             <select
               value={form.direction}
               onChange={(e) => update('direction', e.target.value)}
               required
             >
-              <option value="debit">Debit</option>
-              <option value="credit">Credit</option>
+              <option value="debit">{t("ledger.debit")}</option>
+              <option value="credit">{t("ledger.credit")}</option>
             </select>
             {fieldErrors.direction ? <span className="field-error">{fieldErrors.direction}</span> : null}
           </label>
           <label className={`field ${fieldErrors.amount ? 'has-error' : ''}`}>
-            <span className="field-label">
-              Amount <em>*</em>
+            <span className="field-label">{t("ledger.amount")}{' '}<em>*</em>
             </span>
             <input
               type="number"
@@ -196,20 +211,20 @@ function VoucherModal({ accounts, initial, onClose, onSaved }) {
             {fieldErrors.amount ? <span className="field-error">{fieldErrors.amount}</span> : null}
           </label>
           <label className="field">
-            <span className="field-label">Reference</span>
+            <span className="field-label">{t("ledger.reference")}</span>
             <input
               value={form.reference}
               onChange={(e) => update('reference', e.target.value)}
-              placeholder="Optional reference"
+              placeholder={t("ledger.optionalReference")}
             />
           </label>
           <label className="field field-full">
-            <span className="field-label">Narration</span>
+            <span className="field-label">{t("ledger.narration")}</span>
             <textarea
               rows={3}
               value={form.note}
               onChange={(e) => update('note', e.target.value)}
-              placeholder="Describe this general voucher"
+              placeholder={t("ledger.describeThisGeneralVoucher")}
             />
           </label>
         </div>
@@ -219,6 +234,8 @@ function VoucherModal({ accounts, initial, onClose, onSaved }) {
 }
 
 export default function GeneralLedgerPage() {
+  const { t } = useTranslation();
+  const mt = useMetaT();
   const { has } = useAuth();
   const { settings } = useMeta();
   const { notify } = useToast();
@@ -329,7 +346,7 @@ export default function GeneralLedgerPage() {
       delete exportParams.page;
       delete exportParams.pageSize;
       await download(`/ledger/export${queryString(exportParams)}`, `general-ledger.${format}`);
-      notify(`General Ledger exported as ${format.toUpperCase()}.`);
+      notify(t('ledger.exportedAs', { format: format.toUpperCase() }));
     } catch (err) {
       notify(err.message, 'error');
     }
@@ -338,7 +355,7 @@ export default function GeneralLedgerPage() {
   async function submitReverse(event) {
     event.preventDefault();
     if (reverseReason.trim().length < 3) {
-      setReverseError('Enter a reason of at least 3 characters.');
+      setReverseError(t('ledger.reasonAtLeast3'));
       return;
     }
     setReverseBusy(true);
@@ -348,7 +365,7 @@ export default function GeneralLedgerPage() {
         method: 'POST',
         body: { reason: reverseReason.trim(), transaction_date: reverseDate },
       });
-      notify('Reversal entry posted. The original entry remains in history.');
+      notify(t('ledger.reversalPosted'));
       setReversing(null);
       setReverseReason('');
       setReloadKey((k) => k + 1);
@@ -364,24 +381,21 @@ export default function GeneralLedgerPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Accounts"
-        title="General Ledger"
-        subtitle="Account-wise posted entries with date filters, opening/period/closing balances, source transaction links, sorting and export."
+        eyebrow={t("ledger.accounts")}
+        title={t("ledger.generalLedger")}
+        subtitle={t("ledger.accountWisePostedEntriesWithDateFilters")}
         actions={
           <div className="header-buttons">
             {canWrite ? (
               <button type="button" className="btn btn-primary" onClick={() => setVoucherModal({})}>
-                <Plus size={15} /> New voucher
-              </button>
+                <Plus size={15} />{' '}{t("ledger.newVoucher")}{' '}</button>
             ) : null}
             {canExport ? (
               <>
                 <button type="button" className="btn btn-secondary" onClick={() => exportLedger('csv')}>
-                  <FileSpreadsheet size={15} /> Export CSV
-                </button>
+                  <FileSpreadsheet size={15} />{' '}{t("ledger.exportCsv")}{' '}</button>
                 <button type="button" className="btn btn-secondary" onClick={() => exportLedger('pdf')}>
-                  <FileText size={15} /> Export PDF
-                </button>
+                  <FileText size={15} />{' '}{t("ledger.exportPdf")}{' '}</button>
               </>
             ) : null}
             <button
@@ -390,8 +404,7 @@ export default function GeneralLedgerPage() {
               onClick={() => setReloadKey((k) => k + 1)}
               disabled={loading}
             >
-              <RefreshCw size={15} className={loading ? 'spin' : ''} /> Refresh
-            </button>
+              <RefreshCw size={15} className={loading ? 'spin' : ''} />{' '}{t("ledger.refresh")}{' '}</button>
           </div>
         }
       />
@@ -406,37 +419,36 @@ export default function GeneralLedgerPage() {
         <div className="panel-head">
           <div>
             <h2>
-              <Filter size={17} /> Filters
-            </h2>
-            <p>Select one account, a code range, or leave all blank to view every account.</p>
+              <Filter size={17} />{' '}{t("ledger.filters")}{' '}</h2>
+            <p>{t("ledger.selectOneAccountACodeRangeOr")}</p>
           </div>
         </div>
         <div className="form-grid two">
           <label className="field">
-            <span className="field-label">Account</span>
+            <span className="field-label">{t("ledger.account")}</span>
             <select
               value={accountId}
               onChange={(e) => changeFilter(setAccountId, e.target.value)}
             >
-              <option value="">All accounts / range below</option>
+              <option value="">{t("ledger.allAccountsRangeBelow")}</option>
               {accounts.map((account) => (
                 <option key={account.id} value={account.id}>
                   {account.code ? `${account.code} - ` : ''}
                   {account.title}
-                  {!account.active ? ' (archived)' : ''}
+                  {!account.active ? t('ledger.archivedSuffix') : ''}
                 </option>
               ))}
             </select>
           </label>
           <div className="form-grid two">
             <label className="field">
-              <span className="field-label">From account code</span>
+              <span className="field-label">{t("ledger.fromAccountCode")}</span>
               <select
                 value={accountFrom}
                 disabled={Boolean(accountId)}
                 onChange={(e) => changeFilter(setAccountFrom, e.target.value)}
               >
-                <option value="">Start</option>
+                <option value="">{t("ledger.start")}</option>
                 {accounts.map((account) => (
                   <option key={account.id} value={account.code || ''} disabled={!account.code}>
                     {account.code ? `${account.code} - ${account.title}` : account.title}
@@ -445,13 +457,13 @@ export default function GeneralLedgerPage() {
               </select>
             </label>
             <label className="field">
-              <span className="field-label">To account code</span>
+              <span className="field-label">{t("ledger.toAccountCode")}</span>
               <select
                 value={accountTo}
                 disabled={Boolean(accountId)}
                 onChange={(e) => changeFilter(setAccountTo, e.target.value)}
               >
-                <option value="">End</option>
+                <option value="">{t("ledger.end")}</option>
                 {accounts.map((account) => (
                   <option key={account.id} value={account.code || ''} disabled={!account.code}>
                     {account.code ? `${account.code} - ${account.title}` : account.title}
@@ -461,7 +473,7 @@ export default function GeneralLedgerPage() {
             </label>
           </div>
           <label className="field">
-            <span className="field-label">From date</span>
+            <span className="field-label">{t("ledger.fromDate")}</span>
             <input
               type="date"
               value={from}
@@ -469,41 +481,41 @@ export default function GeneralLedgerPage() {
             />
           </label>
           <label className="field">
-            <span className="field-label">To date</span>
+            <span className="field-label">{t("ledger.toDate")}</span>
             <input type="date" value={to} onChange={(e) => changeFilter(setTo, e.target.value)} />
           </label>
           <label className="field">
-            <span className="field-label">Status</span>
+            <span className="field-label">{t("ledger.status")}</span>
             <select value={status} onChange={(e) => changeFilter(setStatus, e.target.value)}>
-              <option value="">All statuses</option>
-              <option value="posted">Posted</option>
-              <option value="draft">Draft (unposted)</option>
-              <option value="reversed">Reversed</option>
+              <option value="">{t("ledger.allStatuses")}</option>
+              <option value="posted">{t("ledger.posted")}</option>
+              <option value="draft">{t("ledger.draftUnposted")}</option>
+              <option value="reversed">{t("ledger.reversed")}</option>
             </select>
           </label>
           <label className="field">
-            <span className="field-label">Source type</span>
+            <span className="field-label">{t("ledger.sourceType")}</span>
             <select value={sourceType} onChange={(e) => changeFilter(setSourceType, e.target.value)}>
-              <option value="">All sources</option>
-              <option value="sale">Sale</option>
-              <option value="purchase">Purchase</option>
-              <option value="opening">Opening balance</option>
-              <option value="opening_adjustment">Opening adjustment</option>
-              <option value="manual">Manual movement</option>
-              <option value="reversal">Reversal</option>
-              <option value="sale_cancel">Sale cancellation</option>
-              <option value="purchase_cancel">Purchase cancellation</option>
+              <option value="">{t("ledger.allSources")}</option>
+              <option value="sale">{t("ledger.sale")}</option>
+              <option value="purchase">{t("ledger.purchase")}</option>
+              <option value="opening">{t("ledger.openingBalance")}</option>
+              <option value="opening_adjustment">{t("ledger.openingAdjustment")}</option>
+              <option value="manual">{t("ledger.manualMovement")}</option>
+              <option value="reversal">{t("ledger.reversal")}</option>
+              <option value="sale_cancel">{t("ledger.saleCancellation")}</option>
+              <option value="purchase_cancel">{t("ledger.purchaseCancellation")}</option>
             </select>
           </label>
           <label className="field field-full">
-            <span className="field-label">Search narration, reference, voucher serial or account</span>
+            <span className="field-label">{t("ledger.searchNarrationReferenceVoucherSerialOrAccount")}</span>
             <input
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search by voucher serial, narration, reference or account..."
+              placeholder={t("ledger.searchByVoucherSerialNarrationReferenceOr")}
             />
           </label>
         </div>
@@ -512,23 +524,23 @@ export default function GeneralLedgerPage() {
       {data ? (
         <div className="detail-grid">
           <div>
-            <span>Opening balance</span>
+            <span>{t("ledger.openingBalance")}</span>
             <strong>{formatMoney(data.totals.opening_balance, currency)}</strong>
           </div>
           <div>
-            <span>Period debit total</span>
+            <span>{t("ledger.periodDebitTotal")}</span>
             <strong className="strong">{formatMoney(data.totals.debit, currency)}</strong>
           </div>
           <div>
-            <span>Period credit total</span>
+            <span>{t("ledger.periodCreditTotal")}</span>
             <strong>{formatMoney(data.totals.credit, currency)}</strong>
           </div>
           <div>
-            <span>Closing balance</span>
+            <span>{t("ledger.closingBalance")}</span>
             <strong>{formatMoney(data.totals.closing_balance, currency)}</strong>
           </div>
           <div>
-            <span>Entries matched</span>
+            <span>{t("ledger.entriesMatched")}</span>
             <strong>{Number(data.total).toLocaleString()}</strong>
           </div>
         </div>
@@ -536,11 +548,11 @@ export default function GeneralLedgerPage() {
 
       <div className="table-card">
         {loading && !data ? (
-          <Spinner label="Loading General Ledger..." />
+          <Spinner label={t("ledger.loadingGeneralLedger")} />
         ) : !data?.entries?.length ? (
           <div className="empty-state">
-            <h3>No ledger entries found</h3>
-            <p>No posted entries match the selected account, date and search filters.</p>
+            <h3>{t("ledger.noLedgerEntriesFound")}</h3>
+            <p>{t("ledger.noPostedEntriesMatchTheSelectedAccount")}</p>
           </div>
         ) : (
           <div className="table-scroll">
@@ -550,9 +562,9 @@ export default function GeneralLedgerPage() {
                   {SORTABLE.map((column) => (
                     <SortHeader key={column.key} column={column} sort={sort} dir={dir} onSort={toggleSort} />
                   ))}
-                  <th>Source transaction</th>
-                  <th>Posted</th>
-                  <th className="num">Actions</th>
+                  <th>{t("ledger.sourceTransaction")}</th>
+                  <th>{t("ledger.posted")}</th>
+                  <th className="num">{t("ledger.actions")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -573,7 +585,7 @@ export default function GeneralLedgerPage() {
                       {entry.narration || '-'}
                       {entry.reversal_of_id ? (
                         <div>
-                          <Badge tone="amber">Reversal of #{entry.reversal_of_id}</Badge>
+                          <Badge tone="amber">{t("ledger.reversalOf")}{entry.reversal_of_id}</Badge>
                         </div>
                       ) : null}
                     </td>
@@ -600,20 +612,20 @@ export default function GeneralLedgerPage() {
                     <td>
                       {entry.source_route ? (
                         <Link to={entry.source_route} className="table-link">
-                          {entry.reference || entry.source_type}
+                          {entry.reference || (SOURCE_LABEL_KEYS[entry.source_type] ? t(SOURCE_LABEL_KEYS[entry.source_type]) : entry.source_type)}
                         </Link>
                       ) : (
-                        entry.reference || entry.source_type || entry.source || '-'
+                        entry.reference || (SOURCE_LABEL_KEYS[entry.source_type] ? t(SOURCE_LABEL_KEYS[entry.source_type]) : entry.source_type) || entry.source || '-'
                       )}
                       <div>
                         <Badge tone={entry.status === 'posted' ? 'green' : entry.status === 'draft' ? 'amber' : 'gray'}>
-                          {entry.status}
+                          {STATUS_LABEL_KEYS[entry.status] ? t(STATUS_LABEL_KEYS[entry.status]) : entry.status}
                         </Badge>
                       </div>
                     </td>
                     <td>
                       {formatDateTime(entry.posted_at || entry.created_at)}
-                      <div className="muted small">{entry.user_name || 'system'}</div>
+                      <div className="muted small">{entry.user_name || t('common.system')}</div>
                     </td>
                     <td className="num">
                       <div className="row-actions">
@@ -623,8 +635,7 @@ export default function GeneralLedgerPage() {
                             className="btn btn-secondary btn-sm"
                             onClick={() => setVoucherModal({ entry })}
                           >
-                            <Edit3 size={14} /> Edit
-                          </button>
+                            <Edit3 size={14} />{' '}{t("ledger.edit")}{' '}</button>
                         ) : null}
                         {canReverse && entry.status === 'posted' && !entry.reversal_of_id && !['sale', 'purchase'].includes(entry.source_type) ? (
                           <button
@@ -637,8 +648,7 @@ export default function GeneralLedgerPage() {
                               setReverseError(null);
                             }}
                           >
-                            <RotateCcw size={14} /> Reverse
-                          </button>
+                            <RotateCcw size={14} />{' '}{t("ledger.reverse")}{' '}</button>
                         ) : null}
                       </div>
                     </td>
@@ -667,21 +677,21 @@ export default function GeneralLedgerPage() {
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h2>Account summaries</h2>
-              <p>Opening, period movement and closing balance for each selected account.</p>
+              <h2>{t("ledger.accountSummaries")}</h2>
+              <p>{t("ledger.openingPeriodMovementAndClosingBalanceFor")}</p>
             </div>
           </div>
           <div className="table-scroll">
             <table className="data-table compact">
               <thead>
                 <tr>
-                  <th>Code</th>
-                  <th>Account name</th>
-                  <th>Classification</th>
-                  <th className="num">Opening</th>
-                  <th className="num">Debit</th>
-                  <th className="num">Credit</th>
-                  <th className="num">Closing</th>
+                  <th>{t("ledger.code")}</th>
+                  <th>{t("ledger.accountName")}</th>
+                  <th>{t("ledger.classification")}</th>
+                  <th className="num">{t("ledger.opening")}</th>
+                  <th className="num">{t("ledger.debit")}</th>
+                  <th className="num">{t("ledger.credit")}</th>
+                  <th className="num">{t("ledger.closing")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -689,7 +699,7 @@ export default function GeneralLedgerPage() {
                   <tr key={summary.id}>
                     <td className="mono">{summary.code || '-'}</td>
                     <td>{summary.title}</td>
-                    <td>{summary.classification}</td>
+                    <td>{mt(summary.classification)}</td>
                     <td className="num">{formatMoney(summary.opening_balance)}</td>
                     <td className="num">{formatMoney(summary.debit)}</td>
                     <td className="num">{formatMoney(summary.credit)}</td>
@@ -716,17 +726,13 @@ export default function GeneralLedgerPage() {
 
       {reversing ? (
         <Modal
-          title={`Reverse ledger entry #${reversing.id}`}
-          subtitle="Posted entries are immutable. A reversal appends a new balancing entry linked to this one."
+          title={t('ledger.reverseEntryTitle', { id: reversing.id })}
+          subtitle={t("ledger.postedEntriesAreImmutableAReversalAppends")}
           onClose={() => setReversing(null)}
           footer={
             <>
-              <button type="button" className="btn btn-ghost" onClick={() => setReversing(null)}>
-                Cancel
-              </button>
-              <button type="submit" form="reverse-ledger-form" className="btn btn-primary" disabled={reverseBusy}>
-                Post reversal
-              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setReversing(null)}>{t("ledger.cancel")}{' '}</button>
+              <button type="submit" form="reverse-ledger-form" className="btn btn-primary" disabled={reverseBusy}>{t("ledger.postReversal")}{' '}</button>
             </>
           }
         >
@@ -737,29 +743,28 @@ export default function GeneralLedgerPage() {
           ) : null}
           <div className="detail-grid three">
             <div>
-              <span>Account</span>
+              <span>{t("ledger.account")}</span>
               <strong>
                 {reversing.account_code} {reversing.account_name}
               </strong>
             </div>
             <div>
-              <span>Amount</span>
+              <span>{t("ledger.amount")}</span>
               <strong>{formatMoney(reversing.debit || reversing.credit)}</strong>
-              <span>{reversing.debit ? 'Debit' : 'Credit'}</span>
+              <span>{reversing.debit ? t('ledger.debit') : t('ledger.credit')}</span>
             </div>
             <div>
-              <span>Narration</span>
+              <span>{t("ledger.narration")}</span>
               <strong className="small">{reversing.narration || '-'}</strong>
             </div>
           </div>
           <form id="reverse-ledger-form" onSubmit={submitReverse}>
             <label className="field">
-              <span className="field-label">Reversal date</span>
+              <span className="field-label">{t("ledger.reversalDate")}</span>
               <input type="date" value={reverseDate} onChange={(e) => setReverseDate(e.target.value)} />
             </label>
             <label className="field">
-              <span className="field-label">
-                Reason <em>*</em>
+              <span className="field-label">{t("ledger.reason")}{' '}<em>*</em>
               </span>
               <textarea
                 rows={3}

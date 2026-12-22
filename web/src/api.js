@@ -1,4 +1,15 @@
+import i18n from './i18n/index.js';
+import { translateServerMessage, translateServerFields } from './i18n/serverErrors.js';
+
 const BASE = '/api';
+
+function translateMessage(message) {
+  return translateServerMessage(message, i18n.t.bind(i18n));
+}
+
+function translateFields(fields) {
+  return translateServerFields(fields, i18n.t.bind(i18n));
+}
 
 export class ApiError extends Error {
   constructor(message, status, fields, code = null) {
@@ -55,7 +66,7 @@ function trackSlowRequest(delay = 1800) {
 
 function abortError(reason) {
   if (reason && reason.name === 'AbortError') return reason;
-  const error = new Error('The operation was aborted.');
+  const error = new Error(i18n.t('api.aborted'));
   error.name = 'AbortError';
   return error;
 }
@@ -102,7 +113,7 @@ async function request(path, { method = 'GET', body, headers = {}, raw = false, 
     res = await fetch(`${BASE}${path}`, options);
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new ApiError('Cannot reach the local application service.', 0, null, 'network');
+    throw new ApiError(i18n.t('api.networkError'), 0, null, 'network');
   }
 
   if (res.status === 401) {
@@ -118,9 +129,9 @@ async function request(path, { method = 'GET', body, headers = {}, raw = false, 
         /* ignore */
       }
       throw new ApiError(
-        payload?.error || `Request failed (${res.status})`,
+        payload?.error ? translateMessage(payload.error) : i18n.t('api.requestFailed', { status: res.status }),
         res.status,
-        payload?.fields,
+        translateFields(payload?.fields),
         payload?.code || null,
       );
     }
@@ -140,9 +151,9 @@ async function request(path, { method = 'GET', body, headers = {}, raw = false, 
   }
   if (!res.ok) {
     throw new ApiError(
-      payload?.error || `Request failed (${res.status})`,
+      payload?.error ? translateMessage(payload.error) : i18n.t('api.requestFailed', { status: res.status }),
       res.status,
-      payload?.fields,
+      translateFields(payload?.fields),
       payload?.code || null,
     );
   }
@@ -163,7 +174,7 @@ async function requestWithTimeout(path, { timeout = DEFAULT_TIMEOUT, signal, ...
     return await request(path, { ...options, signal: controller.signal });
   } catch (error) {
     if (timedOut) {
-      throw new ApiError('Still waiting for the database to respond.', 0, null, 'timeout');
+      throw new ApiError(i18n.t('api.timeout'), 0, null, 'timeout');
     }
     throw error;
   } finally {
@@ -202,7 +213,7 @@ async function requestWithRetry(
         const delay = RETRY_DELAYS[Math.min(attempt, RETRY_DELAYS.length - 1)];
         if (elapsed + delay >= retryWindow) {
           throw new ApiError(
-            'The database is still starting up. Please try again in a moment.',
+            i18n.t('api.dbTimeout'),
             0,
             null,
             'db_timeout',
@@ -261,7 +272,9 @@ export function queryString(params = {}) {
 }
 
 export async function download(path, fallbackName = 'export') {
-  const res = await requestWithRetry(path, {
+  const language = i18n.resolvedLanguage === 'ur' ? 'ur' : 'en';
+  const localizedPath = /[?&]lang=/.test(path) ? path : `${path}${path.includes('?') ? '&' : '?'}lang=${language}`;
+  const res = await requestWithRetry(localizedPath, {
     raw: true,
     method: 'GET',
     timeout: 120_000,

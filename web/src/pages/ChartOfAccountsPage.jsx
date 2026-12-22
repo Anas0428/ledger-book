@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -21,6 +22,7 @@ import Modal from '../components/Modal.jsx';
 import RefSelect from '../components/RefSelect.jsx';
 import { Spinner } from '../components/Loading.jsx';
 import { formatMoney } from '../utils.js';
+import { useMetaT } from '../i18n/meta.js';
 
 const GROUP_ORDER = [
   { key: 'Asset', label: 'Assets', tone: 'blue' },
@@ -43,6 +45,8 @@ function flattenGroup(nodes) {
 }
 
 export default function ChartOfAccountsPage() {
+  const { t } = useTranslation();
+  const mt = useMetaT();
   const { has } = useAuth();
   const { notify } = useToast();
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -139,8 +143,8 @@ export default function ChartOfAccountsPage() {
       );
       notify(
         selectedCustomers.length
-          ? `Ledger PDF for ${selectedCustomers.length} selected customer(s) downloaded.`
-          : 'Customer ledger PDF downloaded for the current filters.',
+          ? t('accounts.exportedSelectedCustomerLedgers', { count: selectedCustomers.length })
+          : t('accounts.exportedCustomerLedgers'),
       );
     } catch (err) {
       notify(err.message, 'error');
@@ -154,7 +158,7 @@ export default function ChartOfAccountsPage() {
     setBusy(true);
     try {
       await api(`/accounts/${archiving.id}`, { method: 'DELETE' });
-      notify(`Account ${archiving.title} archived. Posted ledger entries are preserved.`);
+      notify(t('accounts.accountArchivedToast', { name: archiving.title }));
       setArchiving(null);
       setReloadKey((k) => k + 1);
     } catch (err) {
@@ -167,7 +171,7 @@ export default function ChartOfAccountsPage() {
   async function restoreAccount(account) {
     try {
       await api(`/accounts/${account.id}/restore`, { method: 'POST' });
-      notify(`Account ${account.title} restored.`);
+      notify(t('accounts.accountRestoredToast', { name: account.title }));
       setReloadKey((k) => k + 1);
     } catch (err) {
       notify(err.message, 'error');
@@ -184,32 +188,28 @@ export default function ChartOfAccountsPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Accounts"
-        title="Chart of Accounts"
-        subtitle="Separate account codes and names, parent-child hierarchy, unique codes and archive-safe deletion."
+        eyebrow={t("accounts.accounts")}
+        title={t("accounts.chartOfAccounts2")}
+        subtitle={t("accounts.separateAccountCodesAndNamesParentChild")}
         actions={
           <div className="header-buttons">
             {canWrite ? (
               <Link to="/accounts/new" className="btn btn-primary">
-                <Plus size={16} /> Add account
-              </Link>
+                <Plus size={16} />{' '}{t("accounts.addAccount")}{' '}</Link>
             ) : null}
             <label className="filter-check">
               <input
                 type="checkbox"
                 checked={includeArchived}
                 onChange={(e) => setIncludeArchived(e.target.checked)}
-              />
-              Show archived
-            </label>
+              />{t("accounts.showArchived")}{' '}</label>
             <button
               type="button"
               className="btn btn-secondary"
               onClick={() => setReloadKey((k) => k + 1)}
               disabled={loading}
             >
-              <RefreshCw size={15} className={loading ? 'spin' : ''} /> Refresh
-            </button>
+              <RefreshCw size={15} className={loading ? 'spin' : ''} />{' '}{t("accounts.refresh")}{' '}</button>
           </div>
         }
       />
@@ -220,24 +220,24 @@ export default function ChartOfAccountsPage() {
         </div>
       ) : null}
 
-      {loading && !data ? <Spinner label="Loading Chart of Accounts..." /> : null}
+      {loading && !data ? <Spinner label={t("accounts.loadingChartOfAccounts")} /> : null}
 
       {data ? (
         <>
           <div className="detail-grid">
             <div>
-              <span>Total accounts</span>
+              <span>{t("accounts.totalAccounts")}</span>
               <strong>{data.total}</strong>
             </div>
             {GROUP_ORDER.map((group) => (
               <div key={group.key}>
-                <span>{group.label}</span>
+                <span>{mt(group.label)}</span>
                 <strong>{(grouped[group.key] || []).length}</strong>
               </div>
             ))}
             {shareholder.length ? (
               <div>
-                <span>Shareholder (under Equity)</span>
+                <span>{t("accounts.shareholderUnderEquity")}</span>
                 <strong>{shareholder.length}</strong>
               </div>
             ) : null}
@@ -248,12 +248,8 @@ export default function ChartOfAccountsPage() {
               <div className="panel-head">
                 <div>
                   <h2>
-                    <Users size={17} /> Customer ledger PDF
-                  </h2>
-                  <p>
-                    Filter customers by city then category, select one or more customers, and download their
-                    combined ledger as a PDF.
-                  </p>
+                    <Users size={17} />{' '}{t("accounts.customerLedgerPdf")}{' '}</h2>
+                  <p>{t("accounts.filterCustomersByCityThenCategorySelect")}{' '}</p>
                 </div>
                 {canExportLedger ? (
                   <div className="header-buttons">
@@ -262,9 +258,7 @@ export default function ChartOfAccountsPage() {
                       className="btn btn-secondary"
                       onClick={() => exportCustomerLedgers('csv')}
                       disabled={exportingCustomers}
-                    >
-                      Export CSV
-                    </button>
+                    >{t("accounts.exportCsv")}{' '}</button>
                     <button
                       type="button"
                       className="btn btn-primary"
@@ -273,8 +267,8 @@ export default function ChartOfAccountsPage() {
                     >
                       <Download size={15} />
                       {selectedCustomers.length
-                        ? `Download selected (${selectedCustomers.length}) PDF`
-                        : 'Download PDF'}
+                        ? t('accounts.downloadSelectedPdf', { count: selectedCustomers.length })
+                        : t('accounts.downloadPdf')}
                     </button>
                   </div>
                 ) : null}
@@ -288,18 +282,18 @@ export default function ChartOfAccountsPage() {
 
               <div className="form-grid three">
                 <label className="field">
-                  <span className="field-label">City</span>
+                  <span className="field-label">{t("accounts.city")}</span>
                   <RefSelect
                     refName="cities"
                     value={customerCity ? Number(customerCity) : null}
                     onChange={(value) => changeCustomerCity(value ? String(value) : '')}
-                    placeholder="All cities"
+                    placeholder={t("accounts.allCities")}
                   />
                 </label>
                 <label className="field">
-                  <span className="field-label">Category</span>
+                  <span className="field-label">{t("accounts.category")}</span>
                   <select value={customerCategory} onChange={(e) => changeCustomerCategory(e.target.value)}>
-                    <option value="">All categories</option>
+                    <option value="">{t("accounts.allCategories")}</option>
                     {(customerData.categories || []).map((category) => (
                       <option key={category.id} value={category.id}>
                         {category.title}
@@ -308,14 +302,14 @@ export default function ChartOfAccountsPage() {
                   </select>
                 </label>
                 <div className="field customer-filter-summary">
-                  <span className="field-label">Matched customers</span>
+                  <span className="field-label">{t("accounts.matchedCustomers")}</span>
                   <strong>
-                    {customersLoading ? 'Loading...' : `${customerData.rows.length} customer(s)`}
+                    {customersLoading ? t('accounts.loadingShort') : t('accounts.customersCount', { count: customerData.rows.length })}
                   </strong>
                   {selectedCustomers.length ? (
-                    <span>{selectedCustomers.length} selected for export</span>
+                    <span>{selectedCustomers.length}{' '}{t("accounts.selectedForExport")}</span>
                   ) : (
-                    <span>Select customers below or export all matched</span>
+                    <span>{t("accounts.selectCustomersBelowOrExportAllMatched")}</span>
                   )}
                 </div>
               </div>
@@ -329,30 +323,28 @@ export default function ChartOfAccountsPage() {
                           type="checkbox"
                           checked={allCustomersSelected}
                           onChange={(e) => toggleAllCustomers(e.target.checked)}
-                          aria-label="Select all customers"
+                          aria-label={t("accounts.selectAllCustomers")}
                         />
                       </th>
-                      <th>Customer</th>
-                      <th>Code</th>
-                      <th>City</th>
-                      <th>Category</th>
-                      <th>Mobile</th>
-                      <th className="num">Outstanding balance</th>
-                      <th className="num">Bills</th>
+                      <th>{t("accounts.customer")}</th>
+                      <th>{t("accounts.code")}</th>
+                      <th>{t("accounts.city")}</th>
+                      <th>{t("accounts.category")}</th>
+                      <th>{t("accounts.mobile")}</th>
+                      <th className="num">{t("accounts.outstandingBalance")}</th>
+                      <th className="num">{t("accounts.bills")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {customersLoading && !customerData.rows.length ? (
                       <tr>
                         <td colSpan={8}>
-                          <Spinner label="Loading customers..." />
+                          <Spinner label={t("accounts.loadingCustomers")} />
                         </td>
                       </tr>
                     ) : !customerData.rows.length ? (
                       <tr>
-                        <td colSpan={8} className="muted">
-                          No customers match the selected city and category filters.
-                        </td>
+                        <td colSpan={8} className="muted">{t("accounts.noCustomersMatchTheSelectedCityAnd")}{' '}</td>
                       </tr>
                     ) : (
                       customerData.rows.map((customer) => {
@@ -364,7 +356,7 @@ export default function ChartOfAccountsPage() {
                                 type="checkbox"
                                 checked={checked}
                                 onChange={(e) => toggleCustomer(customer.id, e.target.checked)}
-                                aria-label={`Select ${customer.display_name}`}
+                                aria-label={t('accounts.selectCustomer', { name: customer.display_name })}
                               />
                             </td>
                             <td>
@@ -397,23 +389,23 @@ export default function ChartOfAccountsPage() {
                 <div className="panel-head">
                   <div>
                     <h2>
-                      <Landmark size={17} /> {group.label}
+                      <Landmark size={17} /> {mt(group.label)}
                     </h2>
-                    <p>{rows.length} account(s) in this grouping.</p>
+                    <p>{rows.length}{' '}{t("accounts.accountSInThisGrouping")}</p>
                   </div>
-                  <Badge tone={group.tone}>{group.label}</Badge>
+                  <Badge tone={group.tone}>{mt(group.label)}</Badge>
                 </div>
                 <div className="table-scroll">
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>Account Code</th>
-                        <th>Account Name</th>
-                        <th>Classification</th>
-                        <th className="num">Opening balance</th>
-                        <th className="num">Ledger entries</th>
-                        <th>Flags</th>
-                        <th className="num">Actions</th>
+                        <th>{t("accounts.accountCode")}</th>
+                        <th>{t("accounts.accountName")}</th>
+                        <th>{t("accounts.classification")}</th>
+                        <th className="num">{t("accounts.openingBalance")}</th>
+                        <th className="num">{t("accounts.ledgerEntries")}</th>
+                        <th>{t("accounts.flags")}</th>
+                        <th className="num">{t("accounts.actions")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -429,30 +421,30 @@ export default function ChartOfAccountsPage() {
                             </span>
                           </td>
                           <td>
-                            <Badge tone={group.tone}>{node.classification}</Badge>
+                            <Badge tone={group.tone}>{mt(node.classification)}</Badge>
                           </td>
                           <td className="num">{formatMoney(node.opening_balance)}</td>
                           <td className="num">
                             {node.ledger_entry_count}
                             {node.ledger_entry_count > 0 ? (
-                              <div className="muted small">Posted references - archive only</div>
+                              <div className="muted small">{t("accounts.postedReferencesArchiveOnly")}</div>
                             ) : null}
                           </td>
                           <td>
-                            {node.is_expense ? <Badge tone="red">Expense</Badge> : null}{' '}
-                            {node.is_shareholder ? <Badge tone="teal">Shareholder</Badge> : null}{' '}
-                            {!node.active ? <Badge tone="gray">Archived</Badge> : null}
+                            {node.is_expense ? <Badge tone="red">{t("accounts.expense")}</Badge> : null}{' '}
+                            {node.is_shareholder ? <Badge tone="teal">{t("accounts.shareholder")}</Badge> : null}{' '}
+                            {!node.active ? <Badge tone="gray">{t("accounts.archived")}</Badge> : null}
                           </td>
                           <td className="num">
                             <div className="header-buttons" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
-                              <Link to={`/accounts/${node.id}`} className="btn btn-secondary btn-sm" title="Open ledger">
+                              <Link to={`/accounts/${node.id}`} className="btn btn-secondary btn-sm" title={t("accounts.openLedger")}>
                                 <BookOpen size={14} />
                               </Link>
                               {canWrite ? (
                                 <Link
                                   to={`/accounts/${node.id}/edit`}
                                   className="btn btn-secondary btn-sm"
-                                  title="Edit account"
+                                  title={t("accounts.editAccount")}
                                 >
                                   <Edit3 size={14} />
                                 </Link>
@@ -461,7 +453,7 @@ export default function ChartOfAccountsPage() {
                                 <button
                                   type="button"
                                   className="btn btn-secondary btn-sm"
-                                  title="Archive account"
+                                  title={t("accounts.archiveAccount")}
                                   onClick={() => setArchiving(node)}
                                 >
                                   <Archive size={14} />
@@ -471,7 +463,7 @@ export default function ChartOfAccountsPage() {
                                 <button
                                   type="button"
                                   className="btn btn-secondary btn-sm"
-                                  title="Restore account"
+                                  title={t("accounts.restoreAccount")}
                                   onClick={() => restoreAccount(node)}
                                 >
                                   <RotateCcw size={14} />
@@ -492,18 +484,15 @@ export default function ChartOfAccountsPage() {
 
       {archiving ? (
         <Modal
-          title={`Archive ${archiving.title}`}
-          subtitle="Accounts are deactivated rather than deleted so historical ledger entries keep their account reference."
+          title={t('accounts.archiveAccountTitle', { name: archiving.title })}
+          subtitle={t("accounts.accountsAreDeactivatedRatherThanDeletedSo")}
           onClose={() => setArchiving(null)}
           danger
           footer={
             <>
-              <button type="button" className="btn btn-ghost" onClick={() => setArchiving(null)}>
-                Cancel
-              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setArchiving(null)}>{t("accounts.cancel")}{' '}</button>
               <button type="button" className="btn btn-danger" onClick={archiveAccount} disabled={busy}>
-                <Archive size={15} /> Archive account
-              </button>
+                <Archive size={15} />{' '}{t("accounts.archiveAccount")}{' '}</button>
             </>
           }
         >
@@ -511,19 +500,19 @@ export default function ChartOfAccountsPage() {
             <div className="alert alert-warning">
               <AlertCircle size={17} />
               <div>
-                <strong>This account has {archiving.ledger_entry_count} ledger entry(ies).</strong>
-                <p>Deletion is not allowed. Archiving hides it from new postings while preserving posted history.</p>
+                <strong>{t("accounts.thisAccountHas")}{' '}{archiving.ledger_entry_count}{' '}{t("accounts.ledgerEntryIes")}</strong>
+                <p>{t("accounts.deletionIsNotAllowedArchivingHidesIt")}</p>
               </div>
             </div>
           ) : (
-            <p>This account has no ledger entries and will be hidden from new postings.</p>
+            <p>{t("accounts.thisAccountHasNoLedgerEntriesAnd")}</p>
           )}
           {archiving.mapping_count > 0 ? (
             <div className="alert alert-warning">
               <AlertCircle size={17} />
               <div>
-                <strong>{archiving.mapping_count} active expense mapping(s) use this account.</strong>
-                <p>Update those mappings if the account should no longer be selected for expenses.</p>
+                <strong>{archiving.mapping_count}{' '}{t("accounts.activeExpenseMappingSUseThisAccount")}</strong>
+                <p>{t("accounts.updateThoseMappingsIfTheAccountShould")}</p>
               </div>
             </div>
           ) : null}

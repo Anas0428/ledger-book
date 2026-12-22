@@ -14,6 +14,7 @@ import {
   previewSlipPdf,
   recordSlipShare,
 } from '../services/slipService.js';
+import { resolveLanguage } from '../i18n/index.js';
 
 function setPdfHeaders(res, filename, disposition = 'attachment') {
   res.setHeader('Content-Type', 'application/pdf');
@@ -34,7 +35,7 @@ export function buildTradeRouter(docType) {
 
   router.post('/', async (req, res, next) => {
     try {
-      res.status(201).json(await createTrade(docType, req.body || {}, req.user));
+      res.status(201).json(await createTrade(docType, req.body || {}, req.user, resolveLanguage(req)));
     } catch (error) {
       next(error);
     }
@@ -42,7 +43,7 @@ export function buildTradeRouter(docType) {
 
   router.post('/preview', async (req, res, next) => {
     try {
-      const { buffer, filename } = await previewTradePdf(docType, req.body || {}, req.user);
+      const { buffer, filename } = await previewTradePdf(docType, req.body || {}, req.user, resolveLanguage(req));
       setPdfHeaders(res, filename, 'inline');
       res.send(buffer);
     } catch (error) {
@@ -60,7 +61,7 @@ export function buildTradeRouter(docType) {
 
   router.put('/:id', async (req, res, next) => {
     try {
-      res.json(await updateTrade(docType, req.params.id, req.body || {}, req.user));
+      res.json(await updateTrade(docType, req.params.id, req.body || {}, req.user, resolveLanguage(req)));
     } catch (error) {
       next(error);
     }
@@ -84,7 +85,7 @@ export function buildTradeRouter(docType) {
 
   router.post('/:id/slip/regenerate', async (req, res, next) => {
     try {
-      res.json(await saveSlip(docType, req.params.id, req.user, { regenerate: true, reason: req.body?.reason }));
+      res.json(await saveSlip(docType, req.params.id, req.user, { regenerate: true, reason: req.body?.reason, lang: resolveLanguage(req) }));
     } catch (error) {
       next(error);
     }
@@ -92,7 +93,7 @@ export function buildTradeRouter(docType) {
 
   router.get('/:id/slip/preview', async (req, res, next) => {
     try {
-      const { buffer, filename } = await previewSlipPdf(docType, req.params.id, req.user);
+      const { buffer, filename } = await previewSlipPdf(docType, req.params.id, req.user, resolveLanguage(req));
       setPdfHeaders(res, filename, 'inline');
       res.send(buffer);
     } catch (error) {
@@ -106,6 +107,7 @@ export function buildTradeRouter(docType) {
       const { buffer, filename } = await getSlipPdf(docType, req.params.id, req.user, {
         recordExport: true,
         method,
+        lang: resolveLanguage(req),
       });
       setPdfHeaders(res, filename, 'attachment');
       res.send(buffer);

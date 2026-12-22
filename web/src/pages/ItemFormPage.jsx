@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeftRight, History, Loader2, AlertCircle, TrendingUp, RefreshCw } from 'lucide-react';
@@ -8,6 +9,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import ResourceForm from '../components/ResourceForm.jsx';
 import Badge from '../components/Badge.jsx';
 import { formatDateTime, formatMoney, formatQty } from '../utils.js';
+import { useMetaT } from '../i18n/meta.js';
 
 export default function ItemFormPage() {
   const { id } = useParams();
@@ -27,6 +29,8 @@ export default function ItemFormPage() {
 }
 
 function ItemExtras({ record, onChanged }) {
+  const { t } = useTranslation();
+  const mt = useMetaT();
   const { has } = useAuth();
   const { settings } = useMeta();
   const { notify } = useToast();
@@ -57,11 +61,11 @@ function ItemExtras({ record, onChanged }) {
     if (saving) return;
     const value = Number(qty);
     if (!value) {
-      setFormError('Enter a non-zero quantity change.');
+      setFormError(t('items.nonZeroQuantity'));
       return;
     }
     if (reason.trim().length < 3) {
-      setFormError('Enter a reason of at least 3 characters.');
+      setFormError(t('items.reasonAtLeast3'));
       return;
     }
     setSaving(true);
@@ -71,7 +75,7 @@ function ItemExtras({ record, onChanged }) {
         method: 'POST',
         body: { qty_change: value, reason: reason.trim() },
       });
-      notify('Stock adjusted and recorded in the audit trail.');
+      notify(t('items.stockAdjustedRecorded'));
       setQty('');
       setReason('');
       onChanged();
@@ -89,23 +93,21 @@ function ItemExtras({ record, onChanged }) {
         <div className="panel-head">
           <div>
             <h2>
-              <ArrowLeftRight size={17} /> Stock adjustment
-            </h2>
-            <p>Movements are identified, auditable and never silently overwrite history.</p>
+              <ArrowLeftRight size={17} />{' '}{t("items.stockAdjustment")}{' '}</h2>
+            <p>{t("items.movementsAreIdentifiedAuditableAndNeverSilently")}</p>
           </div>
           <div className="stock-figure">
-            <span>Current stock</span>
+            <span>{t("items.currentStock")}</span>
             <strong>{formatQty(record.stock_qty)}</strong>
           </div>
         </div>
         {!canAdjust ? (
           <div className="alert alert-warning">
-            <AlertCircle size={18} /> Your role cannot adjust stock.
-          </div>
+            <AlertCircle size={18} />{' '}{t("items.yourRoleCannotAdjustStock")}{' '}</div>
         ) : (
           <form className="adjust-form" onSubmit={adjust}>
             <label className="field">
-              <span className="field-label">Quantity change</span>
+              <span className="field-label">{t("items.quantityChange")}</span>
               <input
                 type="number"
                 step="0.001"
@@ -114,24 +116,24 @@ function ItemExtras({ record, onChanged }) {
                   setQty(e.target.value);
                   setFormError(null);
                 }}
-                placeholder="e.g. 10 or -3"
+                placeholder={t("items.eG10Or3")}
               />
-              <span className="hint">Positive values increase stock; negative values decrease it.</span>
+              <span className="hint">{t("items.positiveValuesIncreaseStockNegativeValuesDecrease")}</span>
             </label>
             <label className="field">
-              <span className="field-label">Reason</span>
+              <span className="field-label">{t("items.reason")}</span>
               <input
                 value={reason}
                 onChange={(e) => {
                   setReason(e.target.value);
                   setFormError(null);
                 }}
-                placeholder="Purchase receipt, damage, correction…"
+                placeholder={t("items.purchaseReceiptDamageCorrection")}
               />
             </label>
             <button type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="spin" /> : <ArrowLeftRight size={16} />}
-              {saving ? 'Posting…' : 'Post adjustment'}
+              {saving ? t('items.posting') : t('items.postAdjustment')}
             </button>
           </form>
         )}
@@ -143,33 +145,32 @@ function ItemExtras({ record, onChanged }) {
           <div className="panel-head">
             <div>
               <h2>
-                <History size={17} /> Stock movements
-              </h2>
-              <p>Latest 200 movements for this item.</p>
+                <History size={17} />{' '}{t("items.stockMovements")}{' '}</h2>
+              <p>{t("items.latest200MovementsForThisItem")}</p>
             </div>
-            <button type="button" className="icon-btn" onClick={() => onChanged()} title="Refresh">
+            <button type="button" className="icon-btn" onClick={() => onChanged()} title={t("items.refresh")}>
               <RefreshCw size={15} className={loading ? 'spin' : ''} />
             </button>
           </div>
           {loading ? (
-            <p className="panel-empty">Loading movements…</p>
+            <p className="panel-empty">{t("items.loadingMovements")}</p>
           ) : error ? (
             <div className="alert alert-error">
               <AlertCircle size={17} /> {error.message}
             </div>
           ) : !history?.movements?.length ? (
-            <p className="panel-empty">No stock movements recorded.</p>
+            <p className="panel-empty">{t("items.noStockMovementsRecorded")}</p>
           ) : (
             <div className="table-scroll compact-scroll">
               <table className="data-table compact">
                 <thead>
                   <tr>
-                    <th>When</th>
-                    <th>Source</th>
-                    <th className="num">Change</th>
-                    <th className="num">After</th>
-                    <th>Reason</th>
-                    <th>User</th>
+                    <th>{t("items.when")}</th>
+                    <th>{t("items.source")}</th>
+                    <th className="num">{t("items.change")}</th>
+                    <th className="num">{t("items.after")}</th>
+                    <th>{t("items.reason")}</th>
+                    <th>{t("items.user")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -178,7 +179,7 @@ function ItemExtras({ record, onChanged }) {
                       <td>{formatDateTime(movement.created_at)}</td>
                       <td>
                         <Badge tone={movement.source === 'audit' ? 'purple' : movement.source === 'opening' ? 'blue' : 'gray'}>
-                          {movement.source}
+                          {mt(movement.source)}
                         </Badge>
                       </td>
                       <td className={`num ${Number(movement.qty_change) < 0 ? 'text-warning' : 'text-success'} strong`}>
@@ -187,7 +188,7 @@ function ItemExtras({ record, onChanged }) {
                       </td>
                       <td className="num">{formatQty(movement.qty_after)}</td>
                       <td>{movement.reason || '—'}</td>
-                      <td>{movement.user_name || 'system'}</td>
+                      <td>{movement.user_name || t('common.system')}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -200,28 +201,27 @@ function ItemExtras({ record, onChanged }) {
           <div className="panel-head">
             <div>
               <h2>
-                <TrendingUp size={17} /> Price history
-              </h2>
-              <p>Before/after values recorded when prices change.</p>
+                <TrendingUp size={17} />{' '}{t("items.priceHistory")}{' '}</h2>
+              <p>{t("items.beforeAfterValuesRecordedWhenPricesChange")}</p>
             </div>
           </div>
           {loading ? (
-            <p className="panel-empty">Loading price history…</p>
+            <p className="panel-empty">{t("items.loadingPriceHistory")}</p>
           ) : !history?.prices?.length ? (
-            <p className="panel-empty">No price changes recorded for this item.</p>
+            <p className="panel-empty">{t("items.noPriceChangesRecordedForThisItem")}</p>
           ) : (
             <ul className="price-history">
               {history.prices.map((entry) => (
                 <li key={entry.id}>
                   <div className="price-history-head">
                     <strong>{formatDateTime(entry.created_at)}</strong>
-                    <span>{entry.user_name || 'system'}</span>
+                    <span>{entry.user_name || t('common.system')}</span>
                   </div>
                   <div className="price-values">
                     {entry.before && entry.after
                       ? Object.keys(entry.after).map((key) => (
                           <span key={key} className="price-chip">
-                            {key.replace(/_/g, ' ')}:{' '}
+                            {mt(key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()))}:{' '}
                             <strong>
                               {formatMoney(entry.before[key], currency)} → {formatMoney(entry.after[key], currency)}
                             </strong>
@@ -238,15 +238,9 @@ function ItemExtras({ record, onChanged }) {
       </div>
 
       <div className="panel-links">
-        <Link to="/reports/demand" className="btn btn-ghost btn-sm">
-          View demand list
-        </Link>
-        <Link to="/stock-audits" className="btn btn-ghost btn-sm">
-          Stock audits
-        </Link>
-        <Link to="/items" className="btn btn-ghost btn-sm">
-          Back to items
-        </Link>
+        <Link to="/reports/demand" className="btn btn-ghost btn-sm">{t("items.viewDemandList")}{' '}</Link>
+        <Link to="/stock-audits" className="btn btn-ghost btn-sm">{t("items.stockAudits")}{' '}</Link>
+        <Link to="/items" className="btn btn-ghost btn-sm">{t("items.backToItems")}{' '}</Link>
       </div>
     </div>
   );

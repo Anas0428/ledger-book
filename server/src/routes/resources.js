@@ -26,6 +26,7 @@ import { recordAudit } from '../core/audit.js';
 import { forbidden, unprocessable } from '../core/errors.js';
 import { toMinor, fromMinor } from '../core/money.js';
 import { lookupPersonByMobile } from '../services/personCodeService.js';
+import { resolveLanguage, t as tr } from '../i18n/index.js';
 
 const router = express.Router();
 
@@ -348,6 +349,7 @@ router.get('/:key/export', async (req, res, next) => {
     }
     const rows = await exportRows(resource, req.query, req.user);
     const filename = exportFilename(resource, format);
+    const lang = resolveLanguage(req);
     res.setHeader('X-Export-Count', String(rows.length));
     res.setHeader(
       'Content-Disposition',
@@ -355,10 +357,15 @@ router.get('/:key/export', async (req, res, next) => {
     );
     if (format === 'csv') {
       res.type('text/csv; charset=utf-8');
-      res.send(buildCsv(resource, rows, req.user));
+      res.send(buildCsv(resource, rows, req.user, lang));
     } else {
+      const { lang: _lang, locale: _locale, format: _format, ...filterParams } = req.query;
       const pdf = await buildPdf(resource, rows, req.user, {
-        subtitle: `Filters: ${JSON.stringify(req.query)} · ${rows.length} record(s)`,
+        lang,
+        subtitle: tr(lang, 'filtersSubtitle', {
+          filters: JSON.stringify(filterParams),
+          count: rows.length,
+        }),
       });
       res.type('application/pdf');
       res.send(pdf);

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Warehouse, Download, Search, AlertTriangle, Package } from 'lucide-react';
@@ -17,6 +18,7 @@ function csvCell(value) {
 }
 
 export default function DemandPage() {
+  const { t } = useTranslation();
   const { settings } = useMeta();
   const { notify } = useToast();
   const [rows, setRows] = useState([]);
@@ -47,7 +49,18 @@ export default function DemandPage() {
   }, [rows, query]);
 
   function exportCsv() {
-    const header = ['Item', 'Manual code', 'Barcode', 'Category', 'Company', 'Stock', 'Minimum quantity', 'Shortage', 'Purchase price', 'Sale price'];
+    const header = [
+      t('reports.item'),
+      t('reports.manualCode'),
+      t('reports.barcode'),
+      t('reports.category'),
+      t('reports.company'),
+      t('reports.stock'),
+      t('reports.minimumQuantity'),
+      t('reports.shortage'),
+      t('reports.purchasePrice'),
+      t('reports.salePrice'),
+    ];
     const lines = [header.map(csvCell).join(',')];
     for (const row of filtered) {
       const shortage = Math.max(0, Number(row.min_qty || 0) - Number(row.stock_qty || 0));
@@ -72,28 +85,26 @@ export default function DemandPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'demand-list.csv';
+    link.download = t('layout.titleDemandList').toLowerCase().replace(/\s+/g, '-') + '.csv';
     link.click();
     URL.revokeObjectURL(url);
-    notify(`${filtered.length} demand item(s) exported.`);
+    notify(t('reports.demandItemsExported', { count: filtered.length }));
   }
 
   return (
     <div>
       <PageHeader
-        eyebrow="Inventory"
-        title="Demand list"
-        subtitle="Items whose available quantity is at or below their configured minimum reorder quantity."
+        eyebrow={t("reports.inventory")}
+        title={t("reports.demandList")}
+        subtitle={t("reports.itemsWhoseAvailableQuantityIsAtOr")}
         backTo="/reports"
-        backLabel="Back to reports"
+        backLabel={t('reports.backToReports')}
         actions={
           <>
             <Link to="/items" className="btn btn-secondary">
-              <Package size={16} /> Items
-            </Link>
+              <Package size={16} />{' '}{t("reports.items")}{' '}</Link>
             <button type="button" className="btn btn-primary" onClick={exportCsv} disabled={!filtered.length}>
-              <Download size={16} /> Export CSV
-            </button>
+              <Download size={16} />{' '}{t("reports.exportCsv")}{' '}</button>
           </>
         }
       />
@@ -104,14 +115,13 @@ export default function DemandPage() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter demand items…"
-            aria-label="Filter demand list"
+            placeholder={t("reports.filterDemandItems")}
+            aria-label={t("reports.filterDemandList")}
           />
         </div>
         <div className="toolbar-actions">
           <Badge tone={filtered.length ? 'amber' : 'green'} dot>
-            {filtered.length} item(s) need attention
-          </Badge>
+            {filtered.length}{' '}{t("reports.itemSNeedAttention")}{' '}</Badge>
         </div>
       </div>
 
@@ -122,18 +132,18 @@ export default function DemandPage() {
           <div className="error-panel">
             <AlertTriangle size={20} />
             <div>
-              <strong>Could not load the demand list</strong>
+              <strong>{t("reports.couldNotLoadTheDemandList")}</strong>
               <p>{error.message}</p>
             </div>
           </div>
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={Warehouse}
-            title={rows.length ? 'No matching demand items' : 'No items below threshold'}
+            title={rows.length ? t('reports.noMatchingDemandItems') : t('reports.noItemsBelowThreshold')}
             message={
               rows.length
-                ? 'Change the filter to see other demand items.'
-                : 'All active items are above their minimum reorder quantity.'
+                ? t('reports.changeFilterToSeeOtherDemandItems')
+                : t('reports.allActiveItemsAboveMinimum')
             }
           />
         ) : (
@@ -141,15 +151,15 @@ export default function DemandPage() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Item</th>
-                  <th>Code</th>
-                  <th>Category</th>
-                  <th>Company</th>
-                  <th className="num">Stock</th>
-                  <th className="num">Minimum</th>
-                  <th className="num">Shortage</th>
-                  <th className="num">Purchase</th>
-                  <th className="num">Sale</th>
+                  <th>{t("reports.item")}</th>
+                  <th>{t("reports.code")}</th>
+                  <th>{t("reports.category")}</th>
+                  <th>{t("reports.company")}</th>
+                  <th className="num">{t("reports.stock")}</th>
+                  <th className="num">{t("reports.minimum")}</th>
+                  <th className="num">{t("reports.shortage")}</th>
+                  <th className="num">{t("reports.purchase")}</th>
+                  <th className="num">{t("reports.sale")}</th>
                 </tr>
               </thead>
               <tbody>

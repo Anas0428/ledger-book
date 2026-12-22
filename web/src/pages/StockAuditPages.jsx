@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -27,7 +28,16 @@ import { Spinner, TableSkeleton } from '../components/Loading.jsx';
 
 const STATUS_TONES = { draft: 'amber', finalized: 'green' };
 
+const STATUS_KEYS = { draft: 'stockAudit.statusDraft', finalized: 'stockAudit.statusFinalized' };
+
+const SCOPE_KEYS = { all: 'stockAudit.scopeAll', category: 'stockAudit.scopeCategory', selected: 'stockAudit.scopeSelected' };
+
+function scopeLabel(t, scope) {
+  return SCOPE_KEYS[scope] ? t(SCOPE_KEYS[scope]) : scope;
+}
+
 export default function StockAuditsPage() {
+  const { t } = useTranslation();
   const { has } = useAuth();
   const { notify } = useToast();
   const navigate = useNavigate();
@@ -62,14 +72,13 @@ export default function StockAuditsPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Inventory"
-        title="Stock audits"
-        subtitle="Start a count, enter physical quantities, review variances and post one auditable adjustment."
+        eyebrow={t("stockAudit.inventory")}
+        title={t("stockAudit.stockAudits")}
+        subtitle={t("stockAudit.startACountEnterPhysicalQuantitiesReview")}
         actions={
           canCreate ? (
             <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-              <Plus size={16} /> Start audit
-            </button>
+              <Plus size={16} />{' '}{t("stockAudit.startAudit")}{' '}</button>
           ) : null
         }
       />
@@ -81,23 +90,20 @@ export default function StockAuditsPage() {
           <div className="error-panel">
             <AlertTriangle size={20} />
             <div>
-              <strong>Could not load stock audits</strong>
+              <strong>{t("stockAudit.couldNotLoadStockAudits")}</strong>
               <p>{error.message}</p>
             </div>
-            <button type="button" className="btn btn-secondary" onClick={() => setReload((n) => n + 1)}>
-              Try again
-            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => setReload((n) => n + 1)}>{t("stockAudit.tryAgain")}{' '}</button>
           </div>
         ) : rows.length === 0 ? (
           <EmptyState
             icon={ClipboardCheck}
-            title="No stock audits yet"
-            message="Start an audit to compare system quantities with a physical count."
+            title={t("stockAudit.noStockAuditsYet")}
+            message={t("stockAudit.startAnAuditToCompareSystemQuantities")}
             action={
               has('stock.create') ? (
                 <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-                  <Plus size={16} /> Start audit
-                </button>
+                  <Plus size={16} />{' '}{t("stockAudit.startAudit")}{' '}</button>
               ) : null
             }
           />
@@ -106,14 +112,14 @@ export default function StockAuditsPage() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Audit</th>
-                  <th>Status</th>
-                  <th>Scope</th>
-                  <th className="num">Lines</th>
-                  <th className="num">Counted</th>
-                  <th>Variance</th>
-                  <th>Created</th>
-                  <th className="actions-col">Open</th>
+                  <th>{t("stockAudit.audit")}</th>
+                  <th>{t("stockAudit.status")}</th>
+                  <th>{t("stockAudit.scope")}</th>
+                  <th className="num">{t("stockAudit.lines")}</th>
+                  <th className="num">{t("stockAudit.counted")}</th>
+                  <th>{t("stockAudit.variance")}</th>
+                  <th>{t("stockAudit.created")}</th>
+                  <th className="actions-col">{t("stockAudit.open")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -122,15 +128,15 @@ export default function StockAuditsPage() {
                     <td>
                       <div className="primary-cell">
                         <span>{row.code}</span>
-                        <small>{row.created_by_name || 'system'}</small>
+                        <small>{row.created_by_name || t('common.system')}</small>
                       </div>
                     </td>
                     <td>
                       <Badge tone={STATUS_TONES[row.status] || 'gray'} dot>
-                        {row.status}
+                        {STATUS_KEYS[row.status] ? t(STATUS_KEYS[row.status]) : row.status}
                       </Badge>
                     </td>
-                    <td>{row.scope}</td>
+                    <td>{scopeLabel(t, row.scope)}</td>
                     <td className="num">{row.line_count}</td>
                     <td className="num">
                       {row.counted_count} / {row.line_count}
@@ -147,9 +153,7 @@ export default function StockAuditsPage() {
                     </td>
                     <td>{formatDateTime(row.created_at)}</td>
                     <td className="actions-col">
-                      <Link to={`/stock-audits/${row.id}`} className="btn btn-secondary btn-sm">
-                        Open
-                      </Link>
+                      <Link to={`/stock-audits/${row.id}`} className="btn btn-secondary btn-sm">{t("stockAudit.open")}{' '}</Link>
                     </td>
                   </tr>
                 ))}
@@ -165,6 +169,7 @@ export default function StockAuditsPage() {
 }
 
 function CreateAuditModal({ open, onClose }) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { notify } = useToast();
   const [scope, setScope] = useState('all');
@@ -186,7 +191,7 @@ function CreateAuditModal({ open, onClose }) {
 
   async function create() {
     if (scope === 'category' && !categoryId) {
-      setError('Select a category for this audit.');
+      setError(t('stockAudit.selectCategoryError'));
       return;
     }
     setSaving(true);
@@ -196,7 +201,7 @@ function CreateAuditModal({ open, onClose }) {
         method: 'POST',
         body: { scope, category_id: scope === 'category' ? categoryId : null, note: note.trim() || null },
       });
-      notify('Stock audit created.');
+      notify(t('stockAudit.auditCreated'));
       onClose();
       navigate(`/stock-audits/${data.audit.id}`);
     } catch (err) {
@@ -209,17 +214,15 @@ function CreateAuditModal({ open, onClose }) {
 
   return (
     <Modal
-      title="Start a stock audit"
-      subtitle="A snapshot of system quantities is captured now. Counts can be entered progressively."
+      title={t("stockAudit.startAStockAudit")}
+      subtitle={t("stockAudit.aSnapshotOfSystemQuantitiesIsCaptured")}
       onClose={saving ? () => {} : onClose}
       footer={
         <>
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>
-            Cancel
-          </button>
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>{t("stockAudit.cancel")}{' '}</button>
           <button type="button" className="btn btn-primary" onClick={create} disabled={saving}>
             {saving ? <Loader2 size={16} className="spin" /> : <ClipboardCheck size={16} />}
-            {saving ? 'Creating…' : 'Start audit'}
+            {saving ? t('stockAudit.creating') : t('stockAudit.startAudit')}
           </button>
         </>
       }
@@ -230,27 +233,28 @@ function CreateAuditModal({ open, onClose }) {
         </div>
       ) : null}
       <label className="field">
-        <span className="field-label">Audit scope</span>
+        <span className="field-label">{t("stockAudit.auditScope")}</span>
         <select value={scope} onChange={(e) => setScope(e.target.value)}>
-          <option value="all">All active items</option>
-          <option value="category">Items in one category</option>
+          <option value="all">{t("stockAudit.allActiveItems")}</option>
+          <option value="category">{t("stockAudit.itemsInOneCategory")}</option>
         </select>
       </label>
       {scope === 'category' ? (
         <label className="field">
-          <span className="field-label">Category</span>
-          <RefSelect refName="categories" value={categoryId} onChange={setCategoryId} placeholder="Select category" />
+          <span className="field-label">{t("stockAudit.category")}</span>
+          <RefSelect refName="categories" value={categoryId} onChange={setCategoryId} placeholder={t("stockAudit.selectCategory")} />
         </label>
       ) : null}
       <label className="field">
-        <span className="field-label">Note (optional)</span>
-        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Month-end count, aisle 4" />
+        <span className="field-label">{t("stockAudit.noteOptional")}</span>
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("stockAudit.eGMonthEndCountAisle4")} />
       </label>
     </Modal>
   );
 }
 
 export function StockAuditDetailPage() {
+  const { t } = useTranslation();
   const { id } = useParams();
   const { has } = useAuth();
   const { notify } = useToast();
@@ -305,19 +309,19 @@ export function StockAuditDetailPage() {
       if (raw === '' || raw === undefined) continue;
       const value = Number(raw);
       if (Number.isNaN(value) || value < 0) {
-        notify('Counted quantities must be zero or greater.', 'error');
+        notify(t('stockAudit.countsZeroOrGreater'), 'error');
         return;
       }
       payload.push({ line_id: line.id, counted_qty: value });
     }
     if (!payload.length) {
-      notify('Enter at least one physical count.', 'error');
+      notify(t('stockAudit.enterAtLeastOneCount'), 'error');
       return;
     }
     setSaving(true);
     try {
       await api(`/stock-audits/${id}/counts`, { method: 'PATCH', body: { counts: payload } });
-      notify(`${payload.length} count(s) saved.`);
+      notify(t('stockAudit.countsSaved', { count: payload.length }));
       setReload((n) => n + 1);
     } catch (err) {
       notify(err.message, 'error');
@@ -326,18 +330,16 @@ export function StockAuditDetailPage() {
     }
   }
 
-  if (loading && !data) return <Spinner label="Loading stock audit…" />;
+  if (loading && !data) return <Spinner label={t("stockAudit.loadingStockAudit")} />;
   if (error && !data) {
     return (
       <div className="error-panel">
         <AlertTriangle size={20} />
         <div>
-          <strong>Could not load the stock audit</strong>
+          <strong>{t("stockAudit.couldNotLoadTheStockAudit")}</strong>
           <p>{error.message}</p>
         </div>
-        <Link to="/stock-audits" className="btn btn-secondary">
-          Back to audits
-        </Link>
+        <Link to="/stock-audits" className="btn btn-secondary">{t("stockAudit.backToAudits")}{' '}</Link>
       </div>
     );
   }
@@ -350,20 +352,23 @@ export function StockAuditDetailPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Stock audit"
+        eyebrow={t("stockAudit.stockAudit")}
         title={audit.code}
-        subtitle={`${audit.scope === 'category' ? 'Category audit' : audit.scope === 'selected' ? 'Selected items' : 'All active items'} · started ${formatDateTime(audit.created_at)} by ${audit.created_by_name || 'system'}`}
+        subtitle={t('stockAudit.startedBy', {
+          scope: scopeLabel(t, audit.scope),
+          date: formatDateTime(audit.created_at),
+          name: audit.created_by_name || t('common.system'),
+        })}
         backTo="/stock-audits"
-        backLabel="Back to stock audits"
+        backLabel={t('stockAudit.backToStockAudits')}
         actions={
           <>
             <Badge tone={STATUS_TONES[audit.status] || 'gray'} dot>
-              {audit.status}
+              {STATUS_KEYS[audit.status] ? t(STATUS_KEYS[audit.status]) : audit.status}
             </Badge>
             {canFinalize ? (
               <button type="button" className="btn btn-primary" onClick={() => setFinalizing(true)}>
-                <Lock size={16} /> Finalize audit
-              </button>
+                <Lock size={16} />{' '}{t("stockAudit.finalizeAudit")}{' '}</button>
             ) : null}
           </>
         }
@@ -373,7 +378,7 @@ export function StockAuditDetailPage() {
         <div className="alert alert-info">
           <ListChecks size={18} />
           <div>
-            <strong>Audit note</strong>
+            <strong>{t("stockAudit.auditNote")}</strong>
             <p>{audit.note}</p>
           </div>
         </div>
@@ -381,31 +386,31 @@ export function StockAuditDetailPage() {
 
       <div className="audit-summary">
         <div className="audit-stat">
-          <span>Lines</span>
+          <span>{t("stockAudit.lines")}</span>
           <strong>{data.summary.total}</strong>
         </div>
         <div className="audit-stat">
-          <span>Counted</span>
+          <span>{t("stockAudit.counted")}</span>
           <strong>{data.summary.counted}</strong>
         </div>
         <div className="audit-stat tone-warning">
-          <span>Pending count</span>
+          <span>{t("stockAudit.pendingCount")}</span>
           <strong>{pending}</strong>
         </div>
         <div className="audit-stat tone-green">
-          <span>Positive variance</span>
+          <span>{t("stockAudit.positiveVariance")}</span>
           <strong>+{formatQty(data.summary.positive_qty)}</strong>
-          <small>{data.summary.positive} line(s)</small>
+          <small>{data.summary.positive}{' '}{t("stockAudit.lineS")}</small>
         </div>
         <div className="audit-stat tone-red">
-          <span>Negative variance</span>
+          <span>{t("stockAudit.negativeVariance")}</span>
           <strong>{formatQty(data.summary.negative_qty)}</strong>
-          <small>{data.summary.negative} line(s)</small>
+          <small>{data.summary.negative}{' '}{t("stockAudit.lineS")}</small>
         </div>
         <div className="audit-stat">
-          <span>Matched</span>
+          <span>{t("stockAudit.matched")}</span>
           <strong>{data.summary.no_variance}</strong>
-          <small>zero variance</small>
+          <small>{t("stockAudit.zeroVariance")}</small>
         </div>
       </div>
 
@@ -413,11 +418,8 @@ export function StockAuditDetailPage() {
         <div className="alert alert-success">
           <CheckCircle2 size={18} />
           <div>
-            <strong>Audit finalized</strong>
-            <p>
-              Finalized {formatDateTime(audit.finalized_at)} by {audit.finalized_by_name || 'system'}. Adjustments are
-              visible in each item's stock movements.
-            </p>
+            <strong>{t("stockAudit.auditFinalized")}</strong>
+            <p>{t("stockAudit.finalized")}{' '}{formatDateTime(audit.finalized_at)}{' '}{t("stockAudit.by")}{' '}{audit.finalized_by_name || t('common.system')}{t("stockAudit.adjustmentsAreVisibleInEachItemsStock")}{' '}</p>
           </div>
         </div>
       ) : null}
@@ -428,8 +430,8 @@ export function StockAuditDetailPage() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search item name, code or barcode…"
-            aria-label="Search audit lines"
+            placeholder={t("stockAudit.searchItemNameCodeOrBarcode")}
+            aria-label={t("stockAudit.searchAuditLines")}
           />
         </div>
         <div className="toolbar-actions">
@@ -441,15 +443,15 @@ export function StockAuditDetailPage() {
                 setParams((current) => ({ ...current, needs_count: e.target.checked ? '1' : '', page: 1 }))
               }
             />
-            <span>Only uncounted</span>
+            <span>{t("stockAudit.onlyUncounted")}</span>
           </label>
-          <button type="button" className="icon-btn" onClick={() => setReload((n) => n + 1)} title="Refresh">
+          <button type="button" className="icon-btn" onClick={() => setReload((n) => n + 1)} title={t("stockAudit.refresh")}>
             <RefreshCw size={16} className={loading ? 'spin' : ''} />
           </button>
           {canCount ? (
             <button type="button" className="btn btn-primary btn-sm" onClick={save} disabled={saving}>
               {saving ? <Loader2 size={15} className="spin" /> : <Save size={15} />}
-              {saving ? 'Saving…' : 'Save counts'}
+              {saving ? t('stockAudit.savingEllipsis') : t('stockAudit.saveCounts')}
             </button>
           ) : null}
         </div>
@@ -461,19 +463,19 @@ export function StockAuditDetailPage() {
         ) : data.lines.length === 0 ? (
           <EmptyState
             icon={ClipboardCheck}
-            title="No matching audit lines"
-            message="Change the search or uncounted filter."
+            title={t("stockAudit.noMatchingAuditLines")}
+            message={t("stockAudit.changeTheSearchOrUncountedFilter")}
           />
         ) : (
           <div className="table-scroll">
             <table className="data-table audit-table">
               <thead>
                 <tr>
-                  <th>Item</th>
-                  <th className="num">System quantity</th>
-                  <th className="num">Physical count</th>
-                  <th className="num">Variance</th>
-                  <th>Adjustment</th>
+                  <th>{t("stockAudit.item")}</th>
+                  <th className="num">{t("stockAudit.systemQuantity")}</th>
+                  <th className="num">{t("stockAudit.physicalCount")}</th>
+                  <th className="num">{t("stockAudit.variance")}</th>
+                  <th>{t("stockAudit.adjustment")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -487,7 +489,7 @@ export function StockAuditDetailPage() {
                           {line.item_title}
                         </Link>
                         <div className="muted small">
-                          {line.manual_code || 'No manual code'} · {line.barcode}
+                          {line.manual_code || t('reports.noManualCode')} · {line.barcode}
                         </div>
                       </td>
                       <td className="num">{formatQty(line.system_qty)}</td>
@@ -501,7 +503,7 @@ export function StockAuditDetailPage() {
                             value={raw}
                             onChange={(e) => setCounts((current) => ({ ...current, [line.id]: e.target.value }))}
                             placeholder="—"
-                            aria-label={`Physical count for ${line.item_title}`}
+                            aria-label={t('stockAudit.physicalCountFor', { item: line.item_title })}
                           />
                         ) : (
                           formatQty(line.counted_qty)
@@ -512,7 +514,7 @@ export function StockAuditDetailPage() {
                       </td>
                       <td>
                         {line.adjustment_movement_id ? (
-                          <Badge tone="purple">Movement #{line.adjustment_movement_id}</Badge>
+                          <Badge tone="purple">{t("stockAudit.movement")}{line.adjustment_movement_id}</Badge>
                         ) : (
                           <span className="muted">—</span>
                         )}
@@ -547,7 +549,7 @@ export function StockAuditDetailPage() {
             setFinalizing(false);
             setData(result);
             setReload((n) => n + 1);
-            notify('Stock audit finalized and adjustments posted.');
+            notify(t('stockAudit.finalizedPosted'));
           }}
         />
       ) : null}
@@ -556,6 +558,7 @@ export function StockAuditDetailPage() {
 }
 
 function FinalizeModal({ open, pending, audit, total, onClose, onDone }) {
+  const { t } = useTranslation();
   const { notify } = useToast();
   const [useSystem, setUseSystem] = useState(false);
   const [note, setNote] = useState(audit.note || '');
@@ -594,18 +597,16 @@ function FinalizeModal({ open, pending, audit, total, onClose, onDone }) {
 
   return (
     <Modal
-      title="Finalize stock audit"
-      subtitle="Finalizing posts stock adjustments and cannot be undone from this screen."
+      title={t("stockAudit.finalizeStockAudit")}
+      subtitle={t("stockAudit.finalizingPostsStockAdjustmentsAndCannotBe")}
       size="lg"
       onClose={saving ? () => {} : onClose}
       footer={
         <>
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>
-            Cancel
-          </button>
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>{t("stockAudit.cancel")}{' '}</button>
           <button type="button" className="btn btn-primary" onClick={finalize} disabled={saving || !confirmed}>
             {saving ? <Loader2 size={16} className="spin" /> : <Lock size={16} />}
-            {saving ? 'Finalizing…' : 'Finalize audit'}
+            {saving ? t('stockAudit.finalizingEllipsis') : t('stockAudit.finalizeAudit')}
           </button>
         </>
       }
@@ -616,7 +617,7 @@ function FinalizeModal({ open, pending, audit, total, onClose, onDone }) {
         </div>
       ) : null}
       <div className="preview-count">
-        <span>Audit lines</span>
+        <span>{t("stockAudit.auditLines")}</span>
         <strong>{total}</strong>
       </div>
       {pending ? (
@@ -624,27 +625,26 @@ function FinalizeModal({ open, pending, audit, total, onClose, onDone }) {
           <div className="alert alert-warning">
             <AlertTriangle size={18} />
             <div>
-              <strong>{pending} line(s) have no physical count.</strong>
-              <p>Count them first, or explicitly confirm that the system quantity is accepted for those items.</p>
+              <strong>{pending}{' '}{t("stockAudit.lineSHaveNoPhysicalCount")}</strong>
+              <p>{t("stockAudit.countThemFirstOrExplicitlyConfirmThat")}</p>
             </div>
           </div>
           <label className="checkbox-row">
             <input type="checkbox" checked={useSystem} onChange={(e) => setUseSystem(e.target.checked)} />
-            <span>Use system quantities for the {pending} uncounted item(s).</span>
+            <span>{t("stockAudit.useSystemQuantitiesForThe")}{' '}{pending}{' '}{t("stockAudit.uncountedItemS")}</span>
           </label>
         </>
       ) : (
         <div className="alert alert-success">
-          <CheckCircle2 size={18} /> All lines have a physical count.
-        </div>
+          <CheckCircle2 size={18} />{' '}{t("stockAudit.allLinesHaveAPhysicalCount")}{' '}</div>
       )}
       <label className="field">
-        <span className="field-label">Finalization note</span>
-        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Approval reference or remark" />
+        <span className="field-label">{t("stockAudit.finalizationNote")}</span>
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("stockAudit.approvalReferenceOrRemark")} />
       </label>
       <label className="checkbox-row">
         <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-        <span>I have reviewed the variances and want to post the stock adjustments.</span>
+        <span>{t("stockAudit.iHaveReviewedTheVariancesAndWant")}</span>
       </label>
     </Modal>
   );

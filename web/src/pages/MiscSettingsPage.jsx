@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useMemo, useState } from 'react';
 import { Settings2, Save, Loader2, AlertCircle, Database, Info } from 'lucide-react';
 import { api } from '../api.js';
@@ -6,8 +7,11 @@ import { useMeta } from '../context/MetaContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import { Spinner } from '../components/Loading.jsx';
+import { useMetaT } from '../i18n/meta.js';
 
 export default function MiscSettingsPage() {
+  const { t } = useTranslation();
+  const mt = useMetaT();
   const { has } = useAuth();
   const { refreshMeta } = useMeta();
   const { notify } = useToast();
@@ -71,7 +75,7 @@ export default function MiscSettingsPage() {
       const next = {};
       for (const def of data.settings) next[def.key] = def.value;
       setValues(next);
-      notify('Settings saved.');
+      notify(t('settings.settingsSaved'));
       refreshMeta();
     } catch (error) {
       if (error.fields) setErrors(error.fields);
@@ -82,19 +86,19 @@ export default function MiscSettingsPage() {
     }
   }
 
-  if (loading) return <Spinner label="Loading settings…" />;
+  if (loading) return <Spinner label={t("settings.loadingSettings")} />;
 
   return (
     <div className="form-page">
       <PageHeader
-        eyebrow="Administration"
-        title="Misc. settings"
-        subtitle="Validation rules, locale, item labels, security policy and backup behaviour."
+        eyebrow={t("settings.administration")}
+        title={t("settings.miscSettings")}
+        subtitle={t("settings.validationRulesLocaleItemLabelsSecurityPolicy")}
         actions={
           canManage ? (
             <button form="settings-form" type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-              {saving ? 'Saving…' : 'Save settings'}
+              {saving ? t('common.saving') : t('settings.saveSettings')}
             </button>
           ) : null
         }
@@ -102,8 +106,7 @@ export default function MiscSettingsPage() {
 
       {!canManage ? (
         <div className="alert alert-warning">
-          <Info size={18} /> Your role can view settings but cannot change them.
-        </div>
+          <Info size={18} />{' '}{t("settings.yourRoleCanViewSettingsButCannot")}{' '}</div>
       ) : null}
       {general ? (
         <div className="alert alert-error">
@@ -115,7 +118,7 @@ export default function MiscSettingsPage() {
         {groups.map((group) => (
           <section className="form-card" key={group.name}>
             <h2>
-              <Settings2 size={17} /> {group.name}
+              <Settings2 size={17} /> {mt(group.name)}
             </h2>
             <div className="form-grid">
               {group.defs.map((def) => {
@@ -123,7 +126,7 @@ export default function MiscSettingsPage() {
                 if (def.type === 'boolean') {
                   return (
                     <div className={`field ${error ? 'has-error' : ''}`} key={def.key}>
-                      <span className="field-label">{def.label}</span>
+                      <span className="field-label">{mt(def.label)}</span>
                       <label className="switch-row">
                         <input
                           type="checkbox"
@@ -132,16 +135,16 @@ export default function MiscSettingsPage() {
                           onChange={(e) => setValue(def.key, e.target.checked)}
                         />
                         <span className="switch" aria-hidden="true" />
-                        <span className="switch-copy">{values[def.key] ? 'Enabled' : 'Disabled'}</span>
+                        <span className="switch-copy">{values[def.key] ? t('settings.enabled') : t('settings.disabled')}</span>
                       </label>
-                      {def.effect ? <span className="hint">{def.effect}</span> : null}
+                      {def.effect ? <span className="hint">{mt(def.effect)}</span> : null}
                       {error ? <span className="field-error">{error}</span> : null}
                     </div>
                   );
                 }
                 return (
                   <label className={`field ${error ? 'has-error' : ''}`} key={def.key}>
-                    <span className="field-label">{def.label}</span>
+                    <span className="field-label">{mt(def.label)}</span>
                     <input
                       type={def.type === 'number' ? 'number' : 'text'}
                       min={def.min}
@@ -150,7 +153,7 @@ export default function MiscSettingsPage() {
                       disabled={!canManage || saving}
                       onChange={(e) => setValue(def.key, def.type === 'number' ? Number(e.target.value) : e.target.value)}
                     />
-                    {def.effect ? <span className="hint">{def.effect}</span> : null}
+                    {def.effect ? <span className="hint">{mt(def.effect)}</span> : null}
                     {error ? <span className="field-error">{error}</span> : null}
                   </label>
                 );
@@ -164,19 +167,18 @@ export default function MiscSettingsPage() {
         <div className="panel-head">
           <div>
             <h2>
-              <Database size={17} /> Local data store
-            </h2>
-            <p>The database, attachments and backups stay on this workstation.</p>
+              <Database size={17} />{' '}{t("settings.localDataStore")}{' '}</h2>
+            <p>{t("settings.theDatabaseAttachmentsAndBackupsStayOn")}</p>
           </div>
         </div>
         <div className="detail-grid">
           <div>
-            <span>Database file</span>
-            <strong className="mono">{location || 'Resolved by the local service'}</strong>
+            <span>{t("settings.databaseFile")}</span>
+            <strong className="mono">{location || t('settings.resolvedByLocalService')}</strong>
           </div>
           <div>
-            <span>Network</span>
-            <strong>Offline-first · no external services</strong>
+            <span>{t("settings.network")}</span>
+            <strong>{t("settings.offlineFirstNoExternalServices")}</strong>
           </div>
         </div>
       </section>

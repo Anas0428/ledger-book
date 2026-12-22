@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { Plus, Loader2 } from 'lucide-react';
 import { useMeta } from '../context/MetaContext.jsx';
@@ -9,7 +10,7 @@ export default function RefSelect({
   refName,
   value,
   onChange,
-  placeholder = 'Select…',
+  placeholder,
   allowInline = false,
   disabled = false,
   name,
@@ -18,6 +19,7 @@ export default function RefSelect({
   'aria-describedby': ariaDescribedBy,
   required = false,
 }) {
+  const { t } = useTranslation();
   const { options, loadOptions, createOption } = useMeta();
   const { notify } = useToast();
   const [loading, setLoading] = useState(false);
@@ -26,12 +28,13 @@ export default function RefSelect({
   const [saving, setSaving] = useState(false);
   const list = options[refName] || [];
   const searchable = refName === 'cities';
+  const resolvedPlaceholder = placeholder || t('forms.selectPlaceholder');
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     loadOptions(refName)
-      .catch(() => notify('Could not load reference values.', 'error'))
+      .catch(() => notify(t('common.couldNotLoadReferenceValues'), 'error'))
       .finally(() => active && setLoading(false));
     return () => {
       active = false;
@@ -47,7 +50,7 @@ export default function RefSelect({
       onChange(option.id);
       setAdding(false);
       setTitle('');
-      notify(option.existing ? 'Existing value selected.' : 'Value added and selected.');
+      notify(option.existing ? t('common.existingValueSelected') : t('common.valueAddedAndSelected'));
     } catch (error) {
       notify(error.message, 'error');
     } finally {
@@ -65,7 +68,7 @@ export default function RefSelect({
             value={value ?? null}
             options={list}
             onChange={onChange}
-            placeholder={placeholder}
+            placeholder={resolvedPlaceholder}
             disabled={disabled}
             loading={loading}
             required={required}
@@ -83,7 +86,7 @@ export default function RefSelect({
             aria-required={required || undefined}
             onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
           >
-            <option value="">{loading ? 'Loading…' : placeholder}</option>
+            <option value="">{loading ? t('common.loading') : resolvedPlaceholder}</option>
             {list.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.label}
@@ -95,8 +98,8 @@ export default function RefSelect({
           <button
             type="button"
             className="icon-btn ref-add"
-            title="Add new value"
-            aria-label="Add new value"
+            title={t("common.addNewValue")}
+            aria-label={t("common.addNewValue")}
             onClick={() => setAdding(true)}
             disabled={disabled}
           >
@@ -106,29 +109,27 @@ export default function RefSelect({
       </div>
       {adding ? (
         <Modal
-          title="Add new value"
-          subtitle="The new value will be saved immediately and selected in this form."
+          title={t("common.addNewValue")}
+          subtitle={t("common.theNewValueWillBeSavedImmediately")}
           onClose={() => setAdding(false)}
           footer={
             <>
-              <button type="button" className="btn btn-ghost" onClick={() => setAdding(false)}>
-                Cancel
-              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setAdding(false)}>{t("common.cancel")}{' '}</button>
               <button type="submit" className="btn btn-primary" form="inline-ref-form" disabled={saving || !title.trim()}>
-                {saving ? <><Loader2 size={15} className="spin" aria-hidden="true" /> Saving…</> : 'Add value'}
+                {saving ? <><Loader2 size={15} className="spin" aria-hidden="true" />{' '}{t("common.saving")}</> : t('common.addValue')}
               </button>
             </>
           }
         >
           <form id="inline-ref-form" onSubmit={addValue}>
             <label className="field">
-              <span className="field-label">Value</span>
+              <span className="field-label">{t("common.value")}</span>
               <input
                 autoFocus
                 value={title}
                 maxLength={160}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Enter a new value"
+                placeholder={t("common.enterANewValue")}
               />
             </label>
           </form>

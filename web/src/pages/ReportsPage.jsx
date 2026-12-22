@@ -1,6 +1,8 @@
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { BarChart3, Truck, Package, Warehouse, Search, ArrowRight, FileSpreadsheet, Users } from 'lucide-react';
 import PageHeader from '../components/PageHeader.jsx';
+import { useMetaT } from '../i18n/meta.js';
 
 const REPORTS = [
   {
@@ -49,12 +51,14 @@ const REPORTS = [
 ];
 
 export default function ReportsPage() {
+  const { t } = useTranslation();
+  const mt = useMetaT();
   return (
     <div>
       <PageHeader
-        eyebrow="Operational reporting"
-        title="Reports"
-        subtitle="Filtered lists, stock visibility and exports that reflect the active criteria."
+        eyebrow={t("reports.operationalReporting")}
+        title={t("reports.reports")}
+        subtitle={t("reports.filteredListsStockVisibilityAndExportsThat")}
       />
       <div className="report-grid">
         {REPORTS.map((report) => {
@@ -65,10 +69,9 @@ export default function ReportsPage() {
                 <Icon size={22} />
               </span>
               <div>
-                <h2>{report.title}</h2>
-                <p>{report.desc}</p>
-                <span className="report-link">
-                  Open report <ArrowRight size={14} />
+                <h2>{mt(report.title)}</h2>
+                <p>{mt(report.desc)}</p>
+                <span className="report-link">{t("reports.openReport")}{' '}<ArrowRight size={14} className="rtl-flip" />
                 </span>
               </div>
             </Link>
@@ -78,15 +81,12 @@ export default function ReportsPage() {
       <div className="panel help-panel">
         <div className="panel-head">
           <div>
-            <h2>Export behaviour</h2>
-            <p>Exports use the current search, filters, date range and sort order.</p>
+            <h2>{t("reports.exportBehaviour")}</h2>
+            <p>{t("reports.exportsUseTheCurrentSearchFiltersDate")}</p>
           </div>
           <BarChart3 size={20} />
         </div>
-        <p className="muted">
-          CSV and PDF are produced locally. The resulting file contains a record count and never silently truncates the
-          matching result set. Values are encoded to reduce spreadsheet formula-injection risk.
-        </p>
+        <p className="muted">{t("reports.csvAndPdfAreProducedLocallyThe")}{' '}</p>
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -29,6 +30,7 @@ import RefSelect from './RefSelect.jsx';
 import Modal from './Modal.jsx';
 import { TableSkeleton } from './Loading.jsx';
 import { PERSON_ROLE_LABELS, PERSON_ROLE_TONES } from '../personRoles.js';
+import { useMetaT } from '../i18n/meta.js';
 
 function useDelayedFlag(value, delay = 140) {
   const [shown, setShown] = useState(false);
@@ -81,6 +83,8 @@ export default function ResourceList({
   emptyAction,
   reloadToken = 0,
 }) {
+  const { t } = useTranslation();
+  const mt = useMetaT();
   const { getResource, settings } = useMeta();
   const { has } = useAuth();
   const { notify } = useToast();
@@ -234,12 +238,12 @@ export default function ResourceList({
         const field = resource.fields.find((f) => f.name === col);
         return {
           key: col,
-          label: col === 'display_name' ? 'Name' : field?.label || col,
+          label: col === 'display_name' ? t('list.name') : mt(field?.label) || col,
           field,
           sortable: resource.sortable?.includes(col),
         };
       });
-  }, [resource, hiddenColumns]);
+  }, [resource, hiddenColumns, t, mt]);
 
   const initialLoading = loading && rows.length === 0;
   const showSkeleton = useDelayedFlag(initialLoading, 140);
@@ -278,12 +282,15 @@ export default function ResourceList({
     setPage(1);
   }
 
+  const entitySingular = mt(resource.singular).toLowerCase();
+  const entityTitle = mt(resource.title).toLowerCase();
+
   async function exportAs(format) {
     try {
       const exportParams = { ...params, format };
       delete exportParams.page;
       const count = await download(`/${resourceKey}/export${queryString(exportParams)}`, `${resourceKey}.${format}`);
-      notify(`${count.toLocaleString()} record(s) exported.`);
+      notify(t('list.recordsExported', { count: count.toLocaleString() }));
     } catch (err) {
       notify(err.message, 'error');
     }
@@ -312,7 +319,7 @@ export default function ResourceList({
       setTotal(previousTotal);
       notify(failure.message, 'error');
     } else {
-      notify(`${resource.singular} archived.`);
+      notify(t('list.entityArchived', { entity: entitySingular }));
     }
   }
 
@@ -321,7 +328,7 @@ export default function ResourceList({
     setRows((current) => current.map((item) => (item.id === row.id ? { ...item, active: true } : item)));
     try {
       await api(`/${resourceKey}/${row.id}/restore`, { method: 'POST' });
-      notify(`${resource.singular} restored.`);
+      notify(t('list.entityRestored', { entity: entitySingular }));
     } catch (err) {
       setRows(previousRows);
       notify(err.message, 'error');
@@ -340,10 +347,10 @@ export default function ResourceList({
           </Link>
           {personCode ? <small>{personCode}</small> : null}
           {row.person_roles?.length > 1 ? (
-            <span className="person-role-chips" aria-label={`Linked roles: ${row.person_roles.map((role) => PERSON_ROLE_LABELS[role] || role).join(', ')}`}>
+            <span className="person-role-chips" aria-label={t('list.linkedRoles', { roles: row.person_roles.map((role) => mt(PERSON_ROLE_LABELS[role] || role)).join(', ') })}>
               {row.person_roles.map((role) => (
                 <Badge key={role} tone={PERSON_ROLE_TONES[role] || 'gray'}>
-                  {PERSON_ROLE_LABELS[role] || role}
+                  {mt(PERSON_ROLE_LABELS[role] || role)}
                 </Badge>
               ))}
             </span>
@@ -360,17 +367,17 @@ export default function ResourceList({
       return (
         <span
           className="text-warning strong"
-          title={`At or below minimum — ${formatQty(raw)} in stock (minimum ${formatQty(row.min_qty)}).`}
+          title={t('list.stockBelowMinimumTitle', { qty: formatQty(raw), min: formatQty(row.min_qty) })}
         >
           {formatQty(raw)}
-          <span className="sr-only"> — at or below minimum of {formatQty(row.min_qty)}</span>
+          <span className="sr-only">{' '}{t("list.atOrBelowMinimumOf")}{' '}{formatQty(row.min_qty)}</span>
         </span>
       );
     }
     if (field?.type === 'percent') return formatPercent(raw);
     if (field?.type === 'date') return formatDate(raw);
     if (field?.type === 'boolean') {
-      return raw ? <Badge tone="green">Yes</Badge> : <Badge tone="gray">No</Badge>;
+      return raw ? <Badge tone="green">{t("list.yes")}</Badge> : <Badge tone="gray">{t("list.no")}</Badge>;
     }
     if (field?.type === 'image') {
       return raw ? (
@@ -381,7 +388,7 @@ export default function ResourceList({
     }
     if (field?.type === 'select' && col.key === 'classification') {
       const tones = { Asset: 'blue', Liability: 'amber', Equity: 'purple', Income: 'green', Expense: 'red', Shareholder: 'teal' };
-      return <Badge tone={tones[raw] || 'gray'}>{raw}</Badge>;
+      return <Badge tone={tones[raw] || 'gray'}>{mt(raw)}</Badge>;
     }
     return String(raw);
   }
@@ -391,27 +398,27 @@ export default function ResourceList({
       <div className="error-panel">
         <AlertCircle size={20} aria-hidden="true" />
         <div>
-          <strong>Access denied</strong>
-          <p>Your role does not allow viewing {resource.title.toLowerCase()}.</p>
+          <strong>{t("list.accessDenied")}</strong>
+          <p>{t("list.yourRoleDoesNotAllowViewing")}{' '}{entityTitle}.</p>
         </div>
       </div>
     );
   }
 
-  const rowLabel = (row) => row.display_name || `${resource.singular} #${row.id}`;
+  const rowLabel = (row) => row.display_name || `${mt(resource.singular)} #${row.id}`;
 
   return (
     <div className="list-page">
       <PageHeader
-        title={title || resource.title}
-        subtitle={subtitle || resource.description}
+        title={title || mt(resource.title)}
+        subtitle={subtitle || mt(resource.description)}
         eyebrow={eyebrow}
         actions={
           <>
             {headerActions}
             {canWrite && !hideNew ? (
               <Link to={createPath} className="btn btn-primary">
-                <Plus size={16} aria-hidden="true" /> New {resource.singular.toLowerCase()}
+                <Plus size={16} aria-hidden="true" />{' '}{t("list.new")}{' '}{entitySingular}
               </Link>
             ) : null}
           </>
@@ -427,8 +434,8 @@ export default function ResourceList({
               setQuery(e.target.value);
               setPage(1);
             }}
-            placeholder={`Search ${resource.title.toLowerCase()}…`}
-            aria-label="Search"
+            placeholder={t('list.searchEntityPlaceholder', { entity: entityTitle })}
+            aria-label={t("list.search")}
           />
         </div>
         <div className="toolbar-actions">
@@ -439,23 +446,20 @@ export default function ResourceList({
             onClick={() => setShowFilters((v) => !v)}
             aria-expanded={showFilters}
           >
-            <SlidersHorizontal size={15} aria-hidden="true" /> Filters
-            {activeFilterCount ? <span className="count-pill">{activeFilterCount}</span> : null}
+            <SlidersHorizontal size={15} aria-hidden="true" />{' '}{t("list.filters")}{' '}{activeFilterCount ? <span className="count-pill">{activeFilterCount}</span> : null}
           </button>
           <div className="btn-group">
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => exportAs('csv')} title="Export CSV">
-              <Download size={15} aria-hidden="true" /> CSV
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => exportAs('pdf')} title="Export PDF">
-              <FileText size={15} aria-hidden="true" /> PDF
-            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => exportAs('csv')} title={t("list.exportCsv")}>
+              <Download size={15} aria-hidden="true" />{' '}{t("list.csv")}{' '}</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => exportAs('pdf')} title={t("list.exportPdf")}>
+              <FileText size={15} aria-hidden="true" />{' '}{t("list.pdf")}{' '}</button>
           </div>
           <button
             type="button"
             className="icon-btn"
             onClick={() => setReloadKey((k) => k + 1)}
-            title="Refresh"
-            aria-label="Refresh list"
+            title={t("list.refresh")}
+            aria-label={t("list.refreshList")}
           >
             <RefreshCw size={16} className={loading ? 'spin' : ''} aria-hidden="true" />
           </button>
@@ -474,19 +478,19 @@ export default function ResourceList({
                       checked={Boolean(filters[filter.param])}
                       onChange={(e) => updateFilter(filter.param, e.target.checked ? 1 : '')}
                     />
-                    <span>{filter.label}</span>
+                    <span>{mt(filter.label)}</span>
                   </label>
                 );
               }
               if (filter.type === 'ref') {
                 return (
                   <label className="field" key={filter.param}>
-                    <span className="field-label">{filter.label}</span>
+                    <span className="field-label">{mt(filter.label)}</span>
                     <RefSelect
                       refName={filter.ref}
                       value={filters[filter.param] || null}
                       onChange={(value) => updateFilter(filter.param, value || '')}
-                      placeholder={`All ${filter.label.toLowerCase()}`}
+                      placeholder={t('list.allEntities', { entity: mt(filter.label).toLowerCase() })}
                     />
                   </label>
                 );
@@ -494,15 +498,15 @@ export default function ResourceList({
               if (filter.type === 'select') {
                 return (
                   <label className="field" key={filter.param}>
-                    <span className="field-label">{filter.label}</span>
+                    <span className="field-label">{mt(filter.label)}</span>
                     <select
                       value={filters[filter.param] || ''}
                       onChange={(e) => updateFilter(filter.param, e.target.value)}
                     >
-                      <option value="">All</option>
+                      <option value="">{t("list.all")}</option>
                       {(filter.options || []).map((option) => (
                         <option key={option} value={option}>
-                          {option}
+                          {mt(option)}
                         </option>
                       ))}
                     </select>
@@ -511,11 +515,11 @@ export default function ResourceList({
               }
               return (
                 <label className="field" key={filter.param}>
-                  <span className="field-label">{filter.label}</span>
+                  <span className="field-label">{mt(filter.label)}</span>
                   <input
                     value={filters[filter.param] || ''}
                     onChange={(e) => updateFilter(filter.param, e.target.value)}
-                    placeholder={`Filter by ${filter.label.toLowerCase()}`}
+                    placeholder={t('list.filterBy', { label: mt(filter.label).toLowerCase() })}
                   />
                 </label>
               );
@@ -523,11 +527,11 @@ export default function ResourceList({
             {reportMode || resource.dateField ? (
               <>
                 <label className="field">
-                  <span className="field-label">From date</span>
+                  <span className="field-label">{t("list.fromDate")}</span>
                   <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} />
                 </label>
                 <label className="field">
-                  <span className="field-label">To date</span>
+                  <span className="field-label">{t("list.toDate")}</span>
                   <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} />
                 </label>
               </>
@@ -542,13 +546,12 @@ export default function ResourceList({
                   setPage(1);
                 }}
               />
-              <span>Include archived</span>
+              <span>{t("list.includeArchived")}</span>
             </label>
           </div>
           <div className="filter-foot">
             <button type="button" className="btn btn-ghost btn-sm" onClick={resetFilters}>
-              <Filter size={14} aria-hidden="true" /> Reset filters
-            </button>
+              <Filter size={14} aria-hidden="true" />{' '}{t("list.resetFilters")}{' '}</button>
           </div>
         </div>
       ) : null}
@@ -560,29 +563,27 @@ export default function ResourceList({
           <div className="error-panel">
             <AlertCircle size={20} aria-hidden="true" />
             <div>
-              <strong>Could not load records</strong>
+              <strong>{t("list.couldNotLoadRecords")}</strong>
               <p>{error.message}</p>
             </div>
-            <button type="button" className="btn btn-secondary" onClick={() => setReloadKey((k) => k + 1)}>
-              Try again
-            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => setReloadKey((k) => k + 1)}>{t("list.tryAgain")}{' '}</button>
           </div>
         ) : initialLoading ? (
           <div className="table-card-placeholder" aria-hidden="true" />
         ) : rows.length === 0 ? (
           <EmptyState
             icon={resourceKey === 'items' ? Package : Users}
-            title="No records found"
+            title={t("list.noRecordsFound")}
             message={
               activeFilterCount || debouncedQuery
-                ? 'Try changing or clearing the active filters.'
-                : `Create your first ${resource.singular.toLowerCase()} to get started.`
+                ? t('list.tryChangingFilters')
+                : t('list.createFirstEntity', { entity: entitySingular })
             }
             action={
               canWrite && !hideNew ? (
                 emptyAction || (
                   <Link to={createPath} className="btn btn-primary">
-                    <Plus size={16} aria-hidden="true" /> New {resource.singular.toLowerCase()}
+                    <Plus size={16} aria-hidden="true" />{' '}{t("list.new")}{' '}{entitySingular}
                   </Link>
                 )
               ) : null
@@ -609,7 +610,7 @@ export default function ResourceList({
                       )}
                     </th>
                   ))}
-                  <th className="actions-col">Actions</th>
+                  <th className="actions-col">{t("list.actions")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -622,7 +623,7 @@ export default function ResourceList({
                       ))}
                       <td className="actions-col" onClick={(e) => e.stopPropagation()}>
                         <div className="row-actions">
-                          <Link to={target} className="icon-btn" title="Open" aria-label={`Open ${rowLabel(row)}`}>
+                          <Link to={target} className="icon-btn" title={t("list.open")} aria-label={t('list.openItem', { name: rowLabel(row) })}>
                             <Edit3 size={15} aria-hidden="true" />
                           </Link>
                           {rowActions ? rowActions(row) : null}
@@ -630,8 +631,8 @@ export default function ResourceList({
                             <button
                               type="button"
                               className="icon-btn danger"
-                              title="Archive"
-                              aria-label={`Archive ${rowLabel(row)}`}
+                              title={t("list.archive")}
+                              aria-label={t('list.archiveItem', { name: rowLabel(row) })}
                               onClick={() => setConfirmArchive(row)}
                             >
                               <Archive size={15} aria-hidden="true" />
@@ -641,8 +642,8 @@ export default function ResourceList({
                             <button
                               type="button"
                               className="icon-btn"
-                              title="Restore"
-                              aria-label={`Restore ${rowLabel(row)}`}
+                              title={t("list.restore")}
+                              aria-label={t('list.restoreItem', { name: rowLabel(row) })}
                               onClick={() => restore(row)}
                             >
                               <RotateCcw size={15} aria-hidden="true" />
@@ -674,24 +675,17 @@ export default function ResourceList({
 
       {confirmArchive ? (
         <Modal
-          title={`Archive this ${resource.singular.toLowerCase()}?`}
+          title={t('list.archiveThisEntity', { entity: entitySingular })}
           subtitle={rowLabel(confirmArchive)}
           onClose={() => setConfirmArchive(null)}
           footer={
             <>
-              <button type="button" className="btn btn-secondary" onClick={() => setConfirmArchive(null)} data-autofocus>
-                Keep it
-              </button>
-              <button type="button" className="btn btn-danger" onClick={() => archive(confirmArchive)}>
-                Archive
-              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => setConfirmArchive(null)} data-autofocus>{t("list.keepIt")}{' '}</button>
+              <button type="button" className="btn btn-danger" onClick={() => archive(confirmArchive)}>{t("list.archive")}{' '}</button>
             </>
           }
         >
-          <p>
-            Historical references are preserved. You can show archived records with the “Include archived” filter and
-            restore this {resource.singular.toLowerCase()} later.
-          </p>
+          <p>{t('list.archiveBody', { entity: entitySingular })}</p>
         </Modal>
       ) : null}
     </div>

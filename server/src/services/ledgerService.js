@@ -4,6 +4,17 @@ import { forbidden, notFound, unprocessable } from '../core/errors.js';
 import { hasPermission } from '../core/permissions.js';
 import { fromMinor } from '../core/money.js';
 import { assertLedgerRead, assertLedgerExport, normalSide, reverseMovement } from './accountService.js';
+import {
+  t as tr,
+  resolveLanguage,
+  registerPdfFonts,
+  pdfFont,
+  formatLocale,
+  isRtl,
+  flipAlign,
+  normalizeLanguage,
+  statusDisplay,
+} from '../i18n/index.js';
 
 const DEBIT_NORMAL = new Set(['Asset', 'Expense']);
 
@@ -439,6 +450,7 @@ export async function ledgerAccounts(user) {
 
 export async function exportLedger(params, user, format = 'csv') {
   assertLedgerExport(user);
+  const lang = resolveLanguage({ query: params });
   const result = await queryEntries({ ...params, page: 1, pageSize: 200 }, { paginate: false });
   const rows = result.entries;
   const currency = (
@@ -446,19 +458,19 @@ export async function exportLedger(params, user, format = 'csv') {
   )?.currency || 'PKR';
   if (format === 'csv') {
     const headers = [
-      'Date',
-      'Account Code',
-      'Account Name',
-      'Narration',
-      'Reference',
-      'Debit',
-      'Credit',
-      'Voucher No',
-      'Status',
-      'Source',
-      'Posted At',
-      'Posted By',
-    ];
+      'date',
+      'accountCode',
+      'accountName',
+      'narration',
+      'reference',
+      'debit',
+      'credit',
+      'voucherNo',
+      'status',
+      'source',
+      'postedAt',
+      'postedBy',
+    ].map((key) => tr(lang, key));
     const lines = [headers.map(csvEscape).join(',')];
     for (const row of rows) {
       lines.push(
@@ -489,7 +501,7 @@ export async function exportLedger(params, user, format = 'csv') {
   }
   if (format !== 'pdf') throw unprocessable('Export format must be csv or pdf.');
 
-  const pdf = await buildLedgerPdf(rows, result, currency);
+  const pdf = await buildLedgerPdf(rows, result, currency, lang);
   return {
     buffer: pdf,
     filename: 'general-ledger.pdf',
@@ -502,7 +514,23 @@ function amountText(value) {
   return Number(value || 0).toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function buildLedgerPdf(rows, result, currency) {
+function preparePdfColumns(baseColumns, lang, startX) {
+  const rtl = isRtl(lang);
+  const columns = rtl
+    ? [...baseColumns].reverse().map((col) => ({ ...col, align: flipAlign(col.align) }))
+    : baseColumns;
+  const colX = [];
+  let cursor = startX;
+  for (const col of columns) {
+    colX.push(cursor);
+    cursor += col.width;
+  }
+  const tableWidth = cursor - startX;
+  return { columns, colX, tableWidth, rtl };
+}
+
+function buildLedgerPdf(rows, result, currency, lang = 'en') {
+  const language = normalizeLanguage(lang);
   return (async () => {
     const db = getDb();
     const company = await db.prepare('SELECT * FROM company_profile WHERE id = 1').get();
@@ -510,62 +538,65 @@ function buildLedgerPdf(rows, result, currency) {
     const MARGIN = 30;
     const pageWidth = PAGE_WIDTH - MARGIN * 2;
     const startX = MARGIN;
-    const columns = [
-      { key: 'transaction_date', label: 'Date', width: 58, align: 'left' },
-      { key: 'account_code', label: 'Code', width: 55, align: 'left' },
-      { key: 'account_name', label: 'Account', width: 125, align: 'left' },
-      { key: 'narration', label: 'Narration', width: 0, align: 'left' },
-      { key: 'reference', label: 'Reference', width: 80, align: 'left' },
-      { key: 'debit', label: 'Debit', width: 72, align: 'right' },
-      { key: 'credit', label: 'Credit', width: 72, align: 'right' },
+    const font = (bold) => pdfFont(language, bold);
+    const baseColumns = [
+      { key: 'transaction_date', labelKey: 'date', width: 58, align: 'left' },
+      { key: 'account_code', labelKey: 'accountCode', width: 55, align: 'left' },
+      { key: 'account_name', labelKey: 'accountName', width: 125, align: 'left' },
+      { key: 'narration', labelKey: 'narration', width: 0, align: 'left' },
+      { key: 'reference', labelKey: 'reference', width: 80, align: 'left' },
+      { key: 'debit', labelKey: 'debit', width: 72, align: 'right' },
+      { key: 'credit', labelKey: 'credit', width: 72, align: 'right' },
     ];
-    const fixed = columns.reduce((sum, c) => sum + c.width, 0);
-    columns[3].width = Math.max(140, pageWidth - fixed);
-    const tableWidth = columns.reduce((sum, c) => sum + c.width, 0);
-    const colX = [];
-    let cursor = startX;
-    for (const col of columns) {
-      colX.push(cursor);
-      cursor += col.width;
-    }
+    const fixed = baseColumns.reduce((sum, c) => sum + c.width, 0);
+    baseColumns[3].width = Math.max(140, pageWidth - fixed);
+    const { columns, colX, tableWidth, rtl } = preparePdfColumns(baseColumns, language, startX);
+    const textAlign = rtl ? 'right' : 'left';
+    const align = (value) => (rtl ? { width: pageWidth, align: textAlign } : { width: pageWidth });
+    const footerRight = rtl ? startX : PAGE_WIDTH - MARGIN - 60;
 
     function drawLedger(doc, { singlePage, pageHeight }) {
+      registerPdfFonts(doc);
       let y = MARGIN;
       const drawTitle = (continued = false) => {
         let titleY = MARGIN;
         if (!continued) {
-          doc.font('Helvetica-Bold').fontSize(15).fillColor('#111827');
-          doc.text(company?.name || 'GTEX', startX, titleY, { width: pageWidth });
+          doc.font(font(true)).fontSize(15).fillColor('#111827');
+          doc.text(company?.name || 'GTEX', startX, titleY, align());
           titleY = doc.y + 2;
-          doc.font('Helvetica-Bold').fontSize(11).fillColor('#374151');
-          doc.text('General Ledger', startX, titleY, { width: pageWidth });
+          doc.font(font(true)).fontSize(11).fillColor('#374151');
+          doc.text(tr(language, 'generalLedger'), startX, titleY, align());
           titleY = doc.y + 2;
         } else {
-          doc.font('Helvetica-Bold').fontSize(10).fillColor('#374151');
-          doc.text('General Ledger (continued)', startX, titleY, { width: pageWidth });
+          doc.font(font(true)).fontSize(10).fillColor('#374151');
+          doc.text(tr(language, 'generalLedgerContinued'), startX, titleY, align());
           titleY = doc.y + 2;
         }
         const f = result.filters || {};
         const scopeParts = [];
-        if (f.from || f.to) scopeParts.push(`${f.from || 'start'} to ${f.to || 'today'}`);
-        if (f.status) scopeParts.push(`status: ${f.status}`);
-        if (f.voucher_no) scopeParts.push(`voucher: ${f.voucher_no}`);
+        if (f.from || f.to) {
+          scopeParts.push(`${f.from || tr(language, 'start')} ${tr(language, 'to')} ${f.to || tr(language, 'today')}`);
+        }
+        if (f.status) scopeParts.push(tr(language, 'statusFilter', { value: statusDisplay(language, f.status) }));
+        if (f.voucher_no) scopeParts.push(tr(language, 'voucherFilter', { value: f.voucher_no }));
         if (result.account_summaries?.length === 1) {
           const a = result.account_summaries[0];
-          scopeParts.push(`account: ${a.code ? `${a.code} - ` : ''}${a.title}`);
+          scopeParts.push(
+            tr(language, 'accountFilter', { value: `${a.code ? `${a.code} - ` : ''}${a.title}` }),
+          );
         } else if (result.account_summaries?.length) {
-          scopeParts.push(`${result.account_summaries.length} account(s) selected`);
+          scopeParts.push(tr(language, 'accountsSelected', { count: result.account_summaries.length }));
         }
-        doc.font('Helvetica').fontSize(8).fillColor('#6b7280');
-        doc.text(scopeParts.join(' | ') || 'All accounts and dates', startX, titleY, { width: pageWidth });
+        doc.font(font(false)).fontSize(8).fillColor('#6b7280');
+        doc.text(scopeParts.join(' | ') || tr(language, 'allAccountsDates'), startX, titleY, align());
         return doc.y + 8;
       };
 
       const drawHeaderRow = (headerY) => {
         doc.rect(startX, headerY, tableWidth, 20).fill('#1f2937');
-        doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
+        doc.font(font(true)).fontSize(8).fillColor('#ffffff');
         columns.forEach((col, i) => {
-          doc.text(col.label, colX[i] + 4, headerY + 6, {
+          doc.text(tr(language, col.labelKey), colX[i] + 4, headerY + 6, {
             width: col.width - 8,
             align: col.align,
             lineBreak: false,
@@ -589,7 +620,7 @@ function buildLedgerPdf(rows, result, currency) {
           debit: row.debit ? amountText(row.debit) : '',
           credit: row.credit ? amountText(row.credit) : '',
         };
-        doc.font('Helvetica').fontSize(8);
+        doc.font(font(false)).fontSize(8);
         const heights = columns.map((col) =>
           doc.heightOfString(String(values[col.key] ?? ''), { width: col.width - 8 }),
         );
@@ -601,7 +632,7 @@ function buildLedgerPdf(rows, result, currency) {
         }
         if (index % 2 === 0) doc.rect(startX, y, tableWidth, rowHeight).fill('#f3f4f6');
         columns.forEach((col, i) => {
-          doc.font('Helvetica').fontSize(8).fillColor('#111827');
+          doc.font(font(false)).fontSize(8).fillColor('#111827');
           doc.text(String(values[col.key] ?? ''), colX[i] + 4, y + 3, {
             width: col.width - 8,
             align: col.align,
@@ -617,7 +648,7 @@ function buildLedgerPdf(rows, result, currency) {
       });
 
       if (!rows.length) {
-        doc.font('Helvetica').fontSize(9).fillColor('#6b7280').text('No ledger entries matched the selected filters.', startX, y + 10);
+        doc.font(font(false)).fontSize(9).fillColor('#6b7280').text(tr(language, 'noLedgerEntries'), startX, y + 10, align());
         y += 26;
       }
 
@@ -628,22 +659,28 @@ function buildLedgerPdf(rows, result, currency) {
       y += 8;
       doc.moveTo(startX, y).lineTo(startX + tableWidth, y).lineWidth(0.8).strokeColor('#9ca3af').stroke();
       y += 6;
-      doc.font('Helvetica').fontSize(9).fillColor('#374151');
+      doc.font(font(false)).fontSize(9).fillColor('#374151');
       const totalsRows = [
-        ['Opening balance', result.totals.opening_balance],
-        ['Period debit total', result.totals.debit],
-        ['Period credit total', result.totals.credit],
-        ['Closing balance', result.totals.closing_balance],
+        ['openingBalance', result.totals.opening_balance],
+        ['periodDebit', result.totals.debit],
+        ['periodCredit', result.totals.credit],
+        ['closingBalance', result.totals.closing_balance],
       ];
-      for (const [label, value] of totalsRows) {
-        doc.text(label, startX, y, { width: 140 });
-        doc.text(`${currency} ${amountText(value)}`, startX + 140, y, { width: 120, align: 'right' });
+      for (const [key, value] of totalsRows) {
+        const labelX = rtl ? PAGE_WIDTH - MARGIN - 140 : startX;
+        const valueX = rtl ? PAGE_WIDTH - MARGIN - 260 : startX + 140;
+        doc.text(tr(language, key), labelX, y, { width: 140, align: rtl ? 'right' : 'left' });
+        doc.text(`${currency} ${amountText(value)}`, valueX, y, {
+          width: 120,
+          align: rtl ? 'left' : 'right',
+        });
         y += 13;
       }
       return y;
     }
 
     const scratch = new PDFDocument({ size: [PAGE_WIDTH, 14000], margin: 0, autoFirstPage: true });
+    registerPdfFonts(scratch);
     const measuredEnd = drawLedger(scratch, { singlePage: true, pageHeight: 14000 });
     scratch.end();
     const neededHeight = Math.ceil(measuredEnd + 40);
@@ -656,11 +693,12 @@ function buildLedgerPdf(rows, result, currency) {
         margin: 0,
         bufferPages: true,
         info: {
-          Title: 'General Ledger',
+          Title: tr(language, 'generalLedger'),
           Author: company?.name || 'GTEX',
           Creator: 'GTEX',
         },
       });
+      registerPdfFonts(doc);
       const chunks = [];
       doc.on('data', (c) => chunks.push(c));
       doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -670,18 +708,22 @@ function buildLedgerPdf(rows, result, currency) {
         const range = doc.bufferedPageRange();
         for (let i = 0; i < range.count; i += 1) {
           doc.switchToPage(range.start + i);
-          doc.font('Helvetica').fontSize(7).fillColor('#6b7280');
+          doc.font(font(false)).fontSize(7).fillColor('#6b7280');
           doc.text(
-            `Generated ${new Date().toLocaleString('en-PK')} - ${rows.length} entries`,
+            tr(language, 'generatedAt', {
+              date: new Date().toLocaleString(formatLocale(language)),
+              count: rows.length,
+            }),
             startX,
             doc.page.height - 24,
-            { width: pageWidth - 60, lineBreak: false },
+            { width: pageWidth - 80, align: textAlign, lineBreak: false },
           );
-          doc.text(`Page ${i + 1} of ${range.count}`, doc.page.width - 30 - 60, doc.page.height - 24, {
-            width: 60,
-            align: 'right',
-            lineBreak: false,
-          });
+          doc.text(
+            tr(language, 'pageOf', { page: i + 1, total: range.count }),
+            footerRight,
+            doc.page.height - 24,
+            { width: 60, align: rtl ? 'left' : 'right', lineBreak: false },
+          );
         }
         doc.end();
       } catch (error) {
@@ -774,6 +816,7 @@ function parseIdList(value) {
 
 export async function exportCustomerLedgers(params = {}, user, format = 'pdf') {
   assertLedgerExport(user);
+  const lang = resolveLanguage({ query: params });
   const data = await listLedgerCustomers(params, user);
   const requestedIds = parseIdList(params.customer_ids ?? params.ids);
   let customers = data.rows;
@@ -821,17 +864,17 @@ export async function exportCustomerLedgers(params = {}, user, format = 'pdf') {
 
   if (format === 'csv') {
     const headers = [
-      'Customer',
-      'Code',
-      'City',
-      'Category',
-      'Date',
-      'Bill No',
-      'Previous Balance',
-      'Current Bill',
-      'Final Balance',
-      'Status',
-    ];
+      'customer',
+      'code',
+      'city',
+      'category',
+      'date',
+      'billNo',
+      'previousBalance',
+      'currentBill',
+      'finalBalance',
+      'status',
+    ].map((key) => tr(lang, key));
     const lines = [headers.map(csvEscape).join(',')];
     let count = 0;
     for (const section of sections) {
@@ -871,7 +914,7 @@ export async function exportCustomerLedgers(params = {}, user, format = 'pdf') {
     };
   }
   if (format !== 'pdf') throw unprocessable('Export format must be csv or pdf.');
-  const pdf = await buildCustomerLedgerPdf(sections, { currency, company, filters: data.filters });
+  const pdf = await buildCustomerLedgerPdf(sections, { currency, company, filters: data.filters, lang });
   return {
     buffer: pdf,
     filename: 'customer-ledgers.pdf',
@@ -880,50 +923,52 @@ export async function exportCustomerLedgers(params = {}, user, format = 'pdf') {
   };
 }
 
-function buildCustomerLedgerPdf(sections, { currency, company, filters }) {
+function buildCustomerLedgerPdf(sections, { currency, company, filters, lang = 'en' }) {
+  const language = normalizeLanguage(lang);
   return (async () => {
     const PAGE_WIDTH = 595.28;
     const A4_HEIGHT = 841.89;
     const MARGIN = 36;
     const pageWidth = PAGE_WIDTH - MARGIN * 2;
     const startX = MARGIN;
-    const columns = [
-      { key: 'document_date', label: 'Date', width: 60, align: 'left' },
-      { key: 'number', label: 'Bill No', width: 80, align: 'left' },
-      { key: 'previous_balance', label: 'Previous Balance', width: 105, align: 'right' },
-      { key: 'current_bill', label: 'Current Bill', width: 100, align: 'right' },
-      { key: 'final_balance', label: 'Final Balance', width: 103, align: 'right' },
-      { key: 'status', label: 'Status', width: 75, align: 'left' },
+    const font = (bold) => pdfFont(language, bold);
+    const baseColumns = [
+      { key: 'document_date', labelKey: 'date', width: 60, align: 'left' },
+      { key: 'number', labelKey: 'billNo', width: 80, align: 'left' },
+      { key: 'previous_balance', labelKey: 'previousBalance', width: 105, align: 'right' },
+      { key: 'current_bill', labelKey: 'currentBill', width: 100, align: 'right' },
+      { key: 'final_balance', labelKey: 'finalBalance', width: 103, align: 'right' },
+      { key: 'status', labelKey: 'status', width: 75, align: 'left' },
     ];
-    const tableWidth = columns.reduce((sum, col) => sum + col.width, 0);
-    const colX = [];
-    let cursor = startX;
-    for (const col of columns) {
-      colX.push(cursor);
-      cursor += col.width;
-    }
+    const { columns, colX, tableWidth, rtl } = preparePdfColumns(baseColumns, language, startX);
+    const textAlign = rtl ? 'right' : 'left';
+    const align = { width: pageWidth, align: textAlign };
+    const footerRight = rtl ? startX : PAGE_WIDTH - MARGIN - 60;
+    const labelX = rtl ? PAGE_WIDTH - MARGIN - 140 : startX;
+    const valueX = rtl ? PAGE_WIDTH - MARGIN - 280 : startX + 140;
 
     function drawLedgers(doc, { singlePage, pageHeight }) {
+      registerPdfFonts(doc);
       let y = MARGIN;
       const drawTitle = (continued = false) => {
         let titleY = MARGIN;
         if (!continued) {
-          doc.font('Helvetica-Bold').fontSize(16).fillColor('#111827');
-          doc.text(company?.name || 'GTEX', startX, titleY, { width: pageWidth });
+          doc.font(font(true)).fontSize(16).fillColor('#111827');
+          doc.text(company?.name || 'GTEX', startX, titleY, align);
           titleY = doc.y + 2;
-          doc.font('Helvetica-Bold').fontSize(12).fillColor('#374151');
-          doc.text('Customer Ledger', startX, titleY, { width: pageWidth });
+          doc.font(font(true)).fontSize(12).fillColor('#374151');
+          doc.text(tr(language, 'customerLedger'), startX, titleY, align);
           titleY = doc.y + 3;
           const scope = [];
-          if (filters.city_id) scope.push('City filter applied');
-          if (filters.category_id) scope.push('Category filter applied');
-          scope.push(`${sections.length} customer(s)`);
-          doc.font('Helvetica').fontSize(8).fillColor('#6b7280');
-          doc.text(scope.join(' | '), startX, titleY, { width: pageWidth });
+          if (filters.city_id) scope.push(tr(language, 'cityFilter'));
+          if (filters.category_id) scope.push(tr(language, 'categoryFilter'));
+          scope.push(tr(language, 'customerCount', { count: sections.length }));
+          doc.font(font(false)).fontSize(8).fillColor('#6b7280');
+          doc.text(scope.join(' | '), startX, titleY, align);
           titleY = doc.y + 10;
         } else {
-          doc.font('Helvetica-Bold').fontSize(10).fillColor('#374151');
-          doc.text('Customer Ledger (continued)', startX, titleY, { width: pageWidth });
+          doc.font(font(true)).fontSize(10).fillColor('#374151');
+          doc.text(tr(language, 'customerLedgerContinued'), startX, titleY, align);
           titleY = doc.y + 10;
         }
         return titleY;
@@ -931,9 +976,9 @@ function buildCustomerLedgerPdf(sections, { currency, company, filters }) {
 
       const drawTableHeader = (headerY) => {
         doc.rect(startX, headerY, tableWidth, 18).fill('#1f2937');
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#ffffff');
+        doc.font(font(true)).fontSize(7.5).fillColor('#ffffff');
         columns.forEach((col, i) => {
-          doc.text(col.label, colX[i] + 4, headerY + 5, {
+          doc.text(tr(language, col.labelKey), colX[i] + 4, headerY + 5, {
             width: col.width - 8,
             align: col.align,
             lineBreak: false,
@@ -952,27 +997,39 @@ function buildCustomerLedgerPdf(sections, { currency, company, filters }) {
           y = drawTitle(true);
         }
         if (sectionIndex > 0) y += 8;
-        doc.font('Helvetica-Bold').fontSize(11).fillColor('#111827');
-        doc.text(section.display_name || 'Customer', startX, y, { width: pageWidth - 150 });
+        doc.font(font(true)).fontSize(11).fillColor('#111827');
+        doc.text(section.display_name || tr(language, 'customer'), startX, y, {
+          width: pageWidth - 150,
+          align: textAlign,
+        });
         y = doc.y + 1;
         const meta = [
-          section.manual_code ? `Code: ${section.manual_code}` : null,
-          section.city_name ? `City: ${section.city_name}` : null,
-          section.category_name ? `Category: ${section.category_name}` : null,
+          section.manual_code ? `${tr(language, 'code')}: ${section.manual_code}` : null,
+          section.city_name ? `${tr(language, 'city')}: ${section.city_name}` : null,
+          section.category_name ? `${tr(language, 'category')}: ${section.category_name}` : null,
         ].filter(Boolean);
-        doc.font('Helvetica').fontSize(8).fillColor('#6b7280');
-        doc.text(meta.join(' | ') || 'No city/category assigned', startX, y, { width: pageWidth - 160 });
-        y = doc.y + 5;
-        doc.font('Helvetica-Bold').fontSize(9).fillColor('#111827');
-        doc.text(`Outstanding: ${currency} ${amountText(section.closing)}`, startX + pageWidth - 170, y - 22, {
-          width: 170,
-          align: 'right',
+        doc.font(font(false)).fontSize(8).fillColor('#6b7280');
+        doc.text(meta.join(' | ') || tr(language, 'noCityCategory'), startX, y, {
+          width: pageWidth - 160,
+          align: textAlign,
         });
+        y = doc.y + 5;
+        doc.font(font(true)).fontSize(9).fillColor('#111827');
+        const outstandingX = rtl ? startX : startX + pageWidth - 170;
+        doc.text(
+          tr(language, 'outstanding', { amount: `${currency} ${amountText(section.closing)}` }),
+          outstandingX,
+          y - 22,
+          { width: 170, align: rtl ? 'left' : 'right' },
+        );
         y = drawTableHeader(y);
 
         if (!section.bills.length) {
-          doc.font('Helvetica').fontSize(8.5).fillColor('#6b7280');
-          doc.text('No finalized bills for this customer.', startX + 4, y + 7, { width: pageWidth - 8 });
+          doc.font(font(false)).fontSize(8.5).fillColor('#6b7280');
+          doc.text(tr(language, 'noFinalizedBills'), startX + 4, y + 7, {
+            width: pageWidth - 8,
+            align: textAlign,
+          });
           y += 24;
         } else {
           section.bills.forEach((bill, index) => {
@@ -982,9 +1039,9 @@ function buildCustomerLedgerPdf(sections, { currency, company, filters }) {
               previous_balance: amountText(bill.previous_balance),
               current_bill: amountText(bill.current_bill),
               final_balance: amountText(bill.final_balance),
-              status: bill.status || '',
+              status: statusDisplay(language, bill.status || ''),
             };
-            doc.font('Helvetica').fontSize(8);
+            doc.font(font(false)).fontSize(8);
             const heights = columns.map((col) =>
               doc.heightOfString(String(values[col.key] ?? ''), { width: col.width - 8 }),
             );
@@ -996,7 +1053,7 @@ function buildCustomerLedgerPdf(sections, { currency, company, filters }) {
             }
             if (index % 2 === 0) doc.rect(startX, y, tableWidth, rowHeight).fill('#f3f4f6');
             columns.forEach((col, i) => {
-              doc.font('Helvetica').fontSize(8).fillColor('#111827');
+              doc.font(font(false)).fontSize(8).fillColor('#111827');
               doc.text(String(values[col.key] ?? ''), colX[i] + 4, y + 3, {
                 width: col.width - 8,
                 align: col.align,
@@ -1022,17 +1079,21 @@ function buildCustomerLedgerPdf(sections, { currency, company, filters }) {
       y += 6;
       doc.moveTo(startX, y).lineTo(startX + tableWidth, y).lineWidth(0.8).strokeColor('#9ca3af').stroke();
       y += 6;
-      doc.font('Helvetica-Bold').fontSize(9).fillColor('#374151');
-      doc.text('Customers', startX, y, { width: 140 });
-      doc.text(String(sections.length), startX + 140, y, { width: 100, align: 'right' });
+      doc.font(font(true)).fontSize(9).fillColor('#374151');
+      doc.text(tr(language, 'customers'), labelX, y, { width: 140, align: rtl ? 'right' : 'left' });
+      doc.text(String(sections.length), valueX, y, { width: 140, align: rtl ? 'left' : 'right' });
       y += 14;
-      doc.text('Total outstanding', startX, y, { width: 140 });
-      doc.text(`${currency} ${amountText(totalOutstanding)}`, startX + 140, y, { width: 140, align: 'right' });
+      doc.text(tr(language, 'totalOutstanding'), labelX, y, { width: 140, align: rtl ? 'right' : 'left' });
+      doc.text(`${currency} ${amountText(totalOutstanding)}`, valueX, y, {
+        width: 140,
+        align: rtl ? 'left' : 'right',
+      });
       y += 14;
       return y;
     }
 
     const scratch = new PDFDocument({ size: [PAGE_WIDTH, 14000], margin: 0, autoFirstPage: true });
+    registerPdfFonts(scratch);
     const measuredEnd = drawLedgers(scratch, { singlePage: true, pageHeight: 14000 });
     scratch.end();
     const neededHeight = Math.ceil(measuredEnd + 42);
@@ -1045,11 +1106,12 @@ function buildCustomerLedgerPdf(sections, { currency, company, filters }) {
         margin: 0,
         bufferPages: true,
         info: {
-          Title: 'Customer Ledger',
+          Title: tr(language, 'customerLedger'),
           Author: company?.name || 'GTEX',
           Creator: 'GTEX',
         },
       });
+      registerPdfFonts(doc);
       const chunks = [];
       doc.on('data', (c) => chunks.push(c));
       doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -1059,18 +1121,22 @@ function buildCustomerLedgerPdf(sections, { currency, company, filters }) {
         const range = doc.bufferedPageRange();
         for (let i = 0; i < range.count; i += 1) {
           doc.switchToPage(range.start + i);
-          doc.font('Helvetica').fontSize(7).fillColor('#6b7280');
+          doc.font(font(false)).fontSize(7).fillColor('#6b7280');
           doc.text(
-            `Generated ${new Date().toLocaleString('en-PK')} - ${sections.length} customer(s)`,
+            tr(language, 'generatedCustomers', {
+              date: new Date().toLocaleString(formatLocale(language)),
+              count: sections.length,
+            }),
             startX,
             doc.page.height - 24,
-            { width: pageWidth - 60, lineBreak: false },
+            { width: pageWidth - 80, align: textAlign, lineBreak: false },
           );
-          doc.text(`Page ${i + 1} of ${range.count}`, doc.page.width - 30 - 60, doc.page.height - 24, {
-            width: 60,
-            align: 'right',
-            lineBreak: false,
-          });
+          doc.text(
+            tr(language, 'pageOf', { page: i + 1, total: range.count }),
+            footerRight,
+            doc.page.height - 24,
+            { width: 60, align: rtl ? 'left' : 'right', lineBreak: false },
+          );
         }
         doc.end();
       } catch (error) {

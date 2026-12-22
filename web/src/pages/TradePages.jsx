@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -24,39 +25,65 @@ import Modal from '../components/Modal.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import { Spinner } from '../components/Loading.jsx';
 import { formatDate, formatDateTime, formatMoney, formatQty, todayInput } from '../utils.js';
+import { currentLanguage } from '../i18n/index.js';
 
-function docMeta(docType) {
+const STATUS_KEYS = {
+  finalized: 'trade.statusFinalized',
+  cancelled: 'trade.statusCancelled',
+};
+
+const SOURCE_KEYS = {
+  sale: 'ledger.sourceSale',
+  purchase: 'ledger.sourcePurchase',
+  opening: 'ledger.sourceOpening',
+  opening_adjustment: 'ledger.sourceOpeningAdjustment',
+  manual: 'ledger.sourceManual',
+  reversal: 'ledger.sourceReversal',
+  sale_cancel: 'ledger.sourceSaleCancel',
+  purchase_cancel: 'ledger.sourcePurchaseCancel',
+};
+
+function statusLabel(t, status) {
+  return STATUS_KEYS[status] ? t(STATUS_KEYS[status]) : status;
+}
+
+function sourceLabel(t, source) {
+  const key = SOURCE_KEYS[String(source || '').toLowerCase()];
+  return key ? t(key) : source;
+}
+
+function docMeta(docType, t) {
   if (docType === 'purchase') {
     return {
       plural: 'purchases',
-      singular: 'purchase',
-      title: 'Purchase Slips',
-      singularTitle: 'Purchase',
-      eyebrow: 'Purchase workflow',
-      subtitle:
-        'Record supplier purchases, generate purchase slip PDFs and re-export them without duplicating the underlying transaction.',
+      singular: t('trade.purchaseNoun'),
+      title: t('trade.purchaseSlips'),
+      singularTitle: t('trade.purchaseTitle'),
+      eyebrow: t('trade.purchaseWorkflow'),
+      subtitle: t('trade.purchaseSlipsSubtitle'),
       partyEndpoint: '/suppliers',
-      partyLabel: 'Supplier',
-      rateLabel: 'Unit cost',
+      partyLabel: t('trade.supplier'),
+      rateLabel: t('trade.unitCost'),
       priceKey: 'purchase_price',
       writePerm: 'purchases.write',
       readPerm: 'purchases.read',
+      backLabel: t('trade.backToPurchases'),
     };
   }
   return {
     plural: 'sales',
-    singular: 'sale',
-    title: 'Sales Slips',
-    singularTitle: 'Sale',
-    eyebrow: 'Sales workflow',
-    subtitle:
-      'Record customer sales, generate sales slip PDFs and re-export them without duplicating the underlying transaction.',
+    singular: t('trade.saleNoun'),
+    title: t('trade.salesSlips'),
+    singularTitle: t('trade.saleTitle'),
+    eyebrow: t('trade.salesWorkflow'),
+    subtitle: t('trade.salesSlipsSubtitle'),
     partyEndpoint: '/customers',
-    partyLabel: 'Customer',
-    rateLabel: 'Unit price',
+    partyLabel: t('trade.customerLabel'),
+    rateLabel: t('trade.unitPrice'),
     priceKey: 'sale_price',
     writePerm: 'sales.write',
     readPerm: 'sales.read',
+    backLabel: t('trade.backToSales'),
   };
 }
 
@@ -85,7 +112,8 @@ function computeTotals(lines, taxTotal, additionalCharges) {
 }
 
 function TradeListPage({ docType }) {
-  const meta = docMeta(docType);
+  const { t } = useTranslation();
+  const meta = docMeta(docType, t);
   const { has } = useAuth();
   const { notify } = useToast();
   const navigate = useNavigate();
@@ -149,7 +177,7 @@ function TradeListPage({ docType }) {
           <div className="header-buttons">
             {canWrite ? (
               <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-                <Plus size={16} /> New {meta.singular}
+                <Plus size={16} />{' '}{t("trade.new")}{' '}{meta.singular}
               </button>
             ) : null}
             <button
@@ -158,8 +186,7 @@ function TradeListPage({ docType }) {
               onClick={() => setReloadKey((k) => k + 1)}
               disabled={loading}
             >
-              <RefreshCw size={15} className={loading ? 'spin' : ''} /> Refresh
-            </button>
+              <RefreshCw size={15} className={loading ? 'spin' : ''} />{' '}{t("trade.refresh")}{' '}</button>
           </div>
         }
       />
@@ -179,7 +206,7 @@ function TradeListPage({ docType }) {
                 setQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder={`Search by ${meta.singular} number or ${meta.partyLabel.toLowerCase()}...`}
+              placeholder={t('trade.searchPlaceholder', { noun: meta.singular, party: meta.partyLabel.toLowerCase() })}
             />
           </div>
           <div className="toolbar-actions">
@@ -189,11 +216,11 @@ function TradeListPage({ docType }) {
                 setStatus(e.target.value);
                 setPage(1);
               }}
-              aria-label="Status"
+              aria-label={t("trade.status")}
             >
-              <option value="">All statuses</option>
-              <option value="finalized">Finalized</option>
-              <option value="cancelled">Cancelled</option>
+              <option value="">{t("trade.allStatuses")}</option>
+              <option value="finalized">{t("trade.finalized")}</option>
+              <option value="cancelled">{t("trade.cancelled")}</option>
             </select>
             <input
               type="date"
@@ -202,7 +229,7 @@ function TradeListPage({ docType }) {
                 setFrom(e.target.value);
                 setPage(1);
               }}
-              aria-label="From date"
+              aria-label={t("trade.fromDate")}
             />
             <input
               type="date"
@@ -211,24 +238,24 @@ function TradeListPage({ docType }) {
                 setTo(e.target.value);
                 setPage(1);
               }}
-              aria-label="To date"
+              aria-label={t("trade.toDate")}
             />
           </div>
         </div>
 
         {loading && !data ? (
-          <Spinner label={`Loading ${meta.title.toLowerCase()}...`} />
+          <Spinner label={t('trade.loadingTitle', { title: meta.title.toLowerCase() })} />
         ) : !data?.rows?.length ? (
           <EmptyState
-            title={`No ${meta.title.toLowerCase()} yet`}
+            title={t('trade.noTitle', { title: meta.title.toLowerCase() })}
             message={canWrite
-                ? `Create the first ${meta.singular} to generate a saved PDF slip.`
-                : 'No documents match the selected filters.'
+                ? t('trade.createFirst', { noun: meta.singular })
+                : t('trade.noDocumentsMatch')
             }
             action={
               canWrite ? (
                 <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-                  <Plus size={16} /> New {meta.singular}
+                  <Plus size={16} />{' '}{t("trade.new")}{' '}{meta.singular}
                 </button>
               ) : null
             }
@@ -238,13 +265,13 @@ function TradeListPage({ docType }) {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Number</th>
-                  <th>Date</th>
+                  <th>{t("trade.number")}</th>
+                  <th>{t("trade.date")}</th>
                   <th>{meta.partyLabel}</th>
-                  <th className="num">Total</th>
-                  <th>Status</th>
-                  <th>Slip</th>
-                  <th className="num">Actions</th>
+                  <th className="num">{t("trade.total")}</th>
+                  <th>{t("trade.status")}</th>
+                  <th>{t("trade.slip")}</th>
+                  <th className="num">{t("trade.actions")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -259,32 +286,30 @@ function TradeListPage({ docType }) {
                     <td>{row.party_name || '-'}</td>
                     <td className="num strong">{formatMoney(row.total)}</td>
                     <td>
-                      <Badge tone={row.status === 'cancelled' ? 'red' : 'green'}>{row.status}</Badge>
+                      <Badge tone={row.status === 'cancelled' ? 'red' : 'green'}>{statusLabel(t, row.status)}</Badge>
                     </td>
                     <td>
                       {row.slip_no ? (
                         <div>
                           <strong className="mono small">{row.slip_no}</strong>
                           <div>
-                            <Badge tone={row.slip_status === 'cancelled' ? 'red' : 'blue'}>{row.slip_status}</Badge>
+                            <Badge tone={row.slip_status === 'cancelled' ? 'red' : 'blue'}>{statusLabel(t, row.slip_status)}</Badge>
                           </div>
                         </div>
                       ) : (
-                        <span className="muted small">Not generated</span>
+                        <span className="muted small">{t("trade.notGenerated")}</span>
                       )}
                     </td>
                     <td className="num">
                       <div className="row-actions">
                         <Link to={`/${meta.plural}/${row.id}`} className="btn btn-secondary btn-sm">
-                          <Eye size={14} /> Detail
-                        </Link>
+                          <Eye size={14} />{' '}{t("trade.detail")}{' '}</Link>
                         {(row.can_edit ?? canWrite) ? (
                           <Link
                             to={`/${meta.plural}/${row.id}?edit=1`}
                             className="btn btn-secondary btn-sm"
                           >
-                            <Edit3 size={14} /> Edit
-                          </Link>
+                            <Edit3 size={14} />{' '}{t("trade.edit")}{' '}</Link>
                         ) : null}
                       </div>
                     </td>
@@ -318,9 +343,9 @@ function TradeListPage({ docType }) {
           onCreated={(created) => {
             setCreating(false);
             if (created.slip_error) {
-              notify(`Transaction saved, but slip PDF failed: ${created.slip_error}`, 'error');
+              notify(t('trade.savedSlipFailed', { error: created.slip_error }), 'error');
             } else {
-              notify(`${meta.singularTitle} saved and slip PDF generated.`);
+              notify(t('trade.savedWithSlip', { type: meta.singularTitle }));
             }
             navigate(`/${meta.plural}/${created.transaction.id}`);
           }}
@@ -331,6 +356,7 @@ function TradeListPage({ docType }) {
 }
 
 function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, initial = null }) {
+  const { t } = useTranslation();
   const { notify } = useToast();
   const editMode = Boolean(initial?.transaction?.id);
   const [parties, setParties] = useState([]);
@@ -433,7 +459,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
   async function previewDraft() {
     setError(null);
     try {
-      const res = await fetch(`/api/${meta.plural}/preview`, {
+      const res = await fetch(`/api/${meta.plural}/preview?lang=${currentLanguage()}`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: {
@@ -443,7 +469,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
         body: JSON.stringify(payload()),
       });
       if (!res.ok) {
-        let message = `Preview failed (${res.status})`;
+        let message = t('trade.previewFailed', { status: res.status });
         try {
           const body = await res.json();
           message = body.error || message;
@@ -456,7 +482,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
       const url = URL.createObjectURL(blob);
       window.open(url, '_blank', 'noopener');
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      notify('Draft slip preview opened.');
+      notify(t('trade.draftPreviewOpened'));
     } catch (err) {
       setError(err);
       notify(err.message, 'error');
@@ -471,7 +497,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
     setFieldErrors({});
     try {
       const result = await api(
-        editMode ? `/${meta.plural}/${initial.transaction.id}` : `/${meta.plural}`,
+        `${editMode ? `/${meta.plural}/${initial.transaction.id}` : `/${meta.plural}`}${queryString({ lang: currentLanguage() })}`,
         { method: editMode ? 'PUT' : 'POST', body: payload() },
       );
       if (onSaved) onSaved(result);
@@ -487,33 +513,26 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
 
   if (loading) {
     return (
-      <Modal title={editMode ? `Edit ${meta.singular}` : `New ${meta.singular}`} onClose={onClose} size="lg">
-        <Spinner label="Loading form data..." />
+      <Modal title={editMode ? t('trade.editNounTitle', { noun: meta.singular }) : t('trade.newNounTitle', { noun: meta.singular })} onClose={onClose} size="lg">
+        <Spinner label={t("trade.loadingFormData")} />
       </Modal>
     );
   }
 
   return (
     <Modal
-      title={editMode ? `Edit ${meta.singular} ${initial.transaction.number}` : `New ${meta.singular}`}
-      subtitle={
-        editMode
-          ? 'Saving updates reverses and reposts the linked stock and ledger entries, then regenerates the slip PDF.'
-          : 'Finalized transactions are posted to the General Ledger and a slip PDF is saved automatically.'
-      }
+      title={editMode ? t('trade.editNounNumber', { noun: meta.singular, number: initial.transaction.number }) : t('trade.newNounTitle', { noun: meta.singular })}
+      subtitle={editMode ? t('trade.editSubtitle') : t('trade.newSubtitle')}
       onClose={onClose}
       size="lg"
       footer={
         <>
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
-          </button>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>{t("trade.cancel")}{' '}</button>
           <button type="button" className="btn btn-secondary" onClick={previewDraft}>
-            <Eye size={15} /> Preview slip
-          </button>
+            <Eye size={15} />{' '}{t("trade.previewSlip")}{' '}</button>
           <button type="submit" form="trade-create-form" className="btn btn-primary" disabled={saving}>
             {saving ? <Loader2 size={15} className="spin" /> : editMode ? <Edit3 size={15} /> : <FileText size={15} />}
-            {saving ? 'Saving...' : editMode ? 'Save changes' : `Save ${meta.singular}`}
+            {saving ? t('trade.saving') : editMode ? t('trade.saveChanges') : t('trade.saveNoun', { noun: meta.singular })}
           </button>
         </>
       }
@@ -530,7 +549,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
               {meta.partyLabel} <em>*</em>
             </span>
             <select value={partyId} onChange={(e) => setPartyId(e.target.value)} required>
-              <option value="">Select {meta.partyLabel.toLowerCase()}...</option>
+              <option value="">{t('trade.selectParty', { party: meta.partyLabel.toLowerCase() })}</option>
               {parties.map((party) => (
                 <option key={party.id} value={party.id}>
                   {party.display_name || party.account_title || `${party.first_name || ''} ${party.last_name || ''}`.trim()}
@@ -540,8 +559,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
             {fieldErrors.party_id ? <span className="field-error">{fieldErrors.party_id}</span> : null}
           </label>
           <label className={`field ${fieldErrors.document_date ? 'has-error' : ''}`}>
-            <span className="field-label">
-              Date <em>*</em>
+            <span className="field-label">{t("trade.date")}{' '}<em>*</em>
             </span>
             <input type="date" value={documentDate} onChange={(e) => setDocumentDate(e.target.value)} required />
             {fieldErrors.document_date ? <span className="field-error">{fieldErrors.document_date}</span> : null}
@@ -551,25 +569,24 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
         <div className="panel" style={{ marginTop: 14 }}>
           <div className="panel-head">
             <div>
-              <h2>Line items</h2>
-              <p>Item, quantity, unit, {meta.rateLabel.toLowerCase()} and discount.</p>
+              <h2>{t("trade.lineItems")}</h2>
+              <p>{t("trade.itemQuantityUnit")}{' '}{meta.rateLabel.toLowerCase()}{' '}{t("trade.andDiscount")}</p>
             </div>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLines((c) => [...c, blankLine()])}>
-              <Plus size={14} /> Add line
-            </button>
+              <Plus size={14} />{' '}{t("trade.addLine")}{' '}</button>
           </div>
           {fieldErrors.lines ? <div className="alert alert-error">{fieldErrors.lines}</div> : null}
           <div className="table-scroll">
             <table className="data-table compact trade-lines-table">
               <thead>
                 <tr>
-                  <th style={{ minWidth: 190 }}>Item</th>
-                  <th style={{ minWidth: 170 }}>Description</th>
-                  <th style={{ minWidth: 112 }}>Qty</th>
-                  <th style={{ minWidth: 88 }}>Unit</th>
+                  <th style={{ minWidth: 190 }}>{t("trade.item")}</th>
+                  <th style={{ minWidth: 170 }}>{t("trade.description")}</th>
+                  <th style={{ minWidth: 112 }}>{t("trade.qty")}</th>
+                  <th style={{ minWidth: 88 }}>{t("trade.unit")}</th>
                   <th style={{ minWidth: 118 }}>{meta.rateLabel}</th>
-                  <th style={{ minWidth: 108 }}>Discount</th>
-                  <th className="num">Line total</th>
+                  <th style={{ minWidth: 108 }}>{t("trade.discount")}</th>
+                  <th className="num">{t("trade.lineTotal")}</th>
                   <th />
                 </tr>
               </thead>
@@ -580,9 +597,9 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
                       <select
                         value={line.item_id}
                         onChange={(e) => selectItem(index, e.target.value)}
-                        aria-label="Item"
+                        aria-label={t("trade.item")}
                       >
-                        <option value="">Select item...</option>
+                        <option value="">{t("trade.selectItem")}</option>
                         {items.map((item) => (
                           <option key={item.id} value={item.id}>
                             {item.title}
@@ -594,7 +611,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
                       <input
                         value={line.description}
                         onChange={(e) => updateLine(index, { description: e.target.value })}
-                        placeholder="Description"
+                        placeholder={t("trade.description")}
                       />
                     </td>
                     <td className="qty-cell">
@@ -605,14 +622,14 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
                         step="0.001"
                         value={line.qty}
                         onChange={(e) => updateLine(index, { qty: e.target.value })}
-                        aria-label="Quantity"
+                        aria-label={t("trade.quantity")}
                       />
                     </td>
                     <td>
                       <input
                         value={line.unit}
                         onChange={(e) => updateLine(index, { unit: e.target.value })}
-                        aria-label="Unit"
+                        aria-label={t("trade.unit")}
                       />
                     </td>
                     <td>
@@ -632,7 +649,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
                         step="0.01"
                         value={line.discount}
                         onChange={(e) => updateLine(index, { discount: e.target.value })}
-                        aria-label="Discount"
+                        aria-label={t("trade.discount")}
                       />
                     </td>
                     <td className="num strong">{formatMoney(totals.lineTotals[index] || 0)}</td>
@@ -641,7 +658,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
                         type="button"
                         className="btn btn-ghost btn-sm btn-icon-danger"
                         onClick={() => setLines((c) => (c.length > 1 ? c.filter((_, i) => i !== index) : c))}
-                        title="Remove line"
+                        title={t("trade.removeLine")}
                         disabled={lines.length === 1}
                       >
                         <Trash2 size={15} />
@@ -657,7 +674,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
         <div className="form-grid two" style={{ marginTop: 14 }}>
           <div>
             <label className="field">
-              <span className="field-label">Tax total</span>
+              <span className="field-label">{t("trade.taxTotal")}</span>
               <input
                 type="number"
                 min="0"
@@ -668,7 +685,7 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
               />
             </label>
             <label className="field">
-              <span className="field-label">Additional charges</span>
+              <span className="field-label">{t("trade.additionalCharges")}</span>
               <input
                 type="number"
                 min="0"
@@ -679,29 +696,29 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
               />
             </label>
             <label className="field">
-              <span className="field-label">Notes</span>
+              <span className="field-label">{t("trade.notes")}</span>
               <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
             </label>
           </div>
           <div className="detail-grid" style={{ alignContent: 'start' }}>
             <div>
-              <span>Subtotal</span>
+              <span>{t("trade.subtotal")}</span>
               <strong>{formatMoney(totals.subtotal)}</strong>
             </div>
             <div>
-              <span>Discount</span>
+              <span>{t("trade.discount")}</span>
               <strong>{formatMoney(totals.discount)}</strong>
             </div>
             <div>
-              <span>Tax</span>
+              <span>{t("trade.tax")}</span>
               <strong>{formatMoney(totals.tax)}</strong>
             </div>
             <div>
-              <span>Additional charges</span>
+              <span>{t("trade.additionalCharges")}</span>
               <strong>{formatMoney(totals.extra)}</strong>
             </div>
             <div>
-              <span>Final total</span>
+              <span>{t("trade.finalTotal")}</span>
               <strong>{formatMoney(totals.total)}</strong>
             </div>
           </div>
@@ -712,7 +729,8 @@ function TradeCreateModal({ docType, meta, onClose, onCreated, onSaved = null, i
 }
 
 function TradeDetailPage({ docType }) {
-  const meta = docMeta(docType);
+  const { t } = useTranslation();
+  const meta = docMeta(docType, t);
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const { has } = useAuth();
@@ -752,10 +770,10 @@ function TradeDetailPage({ docType }) {
     setBusy('download');
     try {
       await download(`/${meta.plural}/${id}/slip/download`, data?.slip?.filename || `${meta.singular}-slip.pdf`);
-      notify('Slip PDF downloaded.');
+      notify(t('trade.slipDownloaded'));
       load();
     } catch (err) {
-      notify(`Could not download slip: ${err.message}`, 'error');
+      notify(t('trade.couldNotDownloadSlip', { error: err.message }), 'error');
     } finally {
       setBusy(null);
     }
@@ -766,25 +784,25 @@ function TradeDetailPage({ docType }) {
     setBusy('share');
     let method = 'web-share';
     try {
-      const res = await fetch(`/api/${meta.plural}/${id}/slip/download?method=share`, {
+      const res = await fetch(`/api/${meta.plural}/${id}/slip/download?method=share&lang=${currentLanguage()}`, {
         credentials: 'same-origin',
         headers: { 'X-Requested-With': 'gtex' },
       });
-      if (!res.ok) throw new Error(`Slip could not be prepared for sharing (${res.status}).`);
+      if (!res.ok) throw new Error(t('trade.sharePreparingFailed', { status: res.status }));
       const blob = await res.blob();
       const filename = data?.slip?.filename || `${meta.singular}-slip-${data?.transaction?.number || id}.pdf`;
       const file = new File([blob], filename, { type: 'application/pdf' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           files: [file],
-          title: `${meta.singularTitle} slip ${data?.slip?.slip_no || ''}`.trim(),
+          title: t('trade.slipShareTitle', { type: meta.singularTitle, no: data?.slip?.slip_no || '' }),
           text: `${meta.singularTitle} ${data?.transaction?.number || ''}`.trim(),
         });
         await api(`/${meta.plural}/${id}/slip/share`, {
           method: 'POST',
           body: { method: 'web-share', success: true },
         });
-        notify('Slip handed off to the system share sheet.');
+        notify(t('trade.slipShared'));
       } else {
         method = 'download-fallback';
         const url = URL.createObjectURL(blob);
@@ -803,12 +821,12 @@ function TradeDetailPage({ docType }) {
             error: 'Operating-system share sheet is not available; the slip was downloaded instead.',
           },
         });
-        notify('Share sheet is not available here. The slip was downloaded instead.', 'error');
+        notify(t('trade.shareNotAvailable'), 'error');
       }
       load();
     } catch (err) {
       if (err?.name === 'AbortError') {
-        notify('Sharing was cancelled.', 'error');
+        notify(t('trade.sharingCancelled'), 'error');
         try {
           await api(`/${meta.plural}/${id}/slip/share`, {
             method: 'POST',
@@ -826,7 +844,7 @@ function TradeDetailPage({ docType }) {
         } catch {
           /* ignore */
         }
-        notify(`Could not share slip: ${err.message}`, 'error');
+        notify(t('trade.couldNotShareSlip', { error: err.message }), 'error');
       }
     } finally {
       setBusy(null);
@@ -836,7 +854,7 @@ function TradeDetailPage({ docType }) {
   async function cancelTransaction(event) {
     event.preventDefault();
     if (reason.trim().length < 3) {
-      setActionError('Enter a reason of at least 3 characters.');
+      setActionError(t('trade.reasonAtLeast3'));
       return;
     }
     setBusy('cancel');
@@ -845,7 +863,7 @@ function TradeDetailPage({ docType }) {
       await api(`/${meta.plural}/${id}/cancel`, { method: 'POST', body: { reason: reason.trim() } });
       setCancelOpen(false);
       setReason('');
-      notify(`${meta.singularTitle} cancelled and ledger entries reversed.`);
+      notify(t('trade.cancelledToast', { type: meta.singularTitle }));
       load();
     } catch (err) {
       setActionError(err.message);
@@ -859,13 +877,13 @@ function TradeDetailPage({ docType }) {
     setBusy('regenerate');
     setActionError(null);
     try {
-      await api(`/${meta.plural}/${id}/slip/regenerate`, {
+      await api(`/${meta.plural}/${id}/slip/regenerate${queryString({ lang: currentLanguage() })}`, {
         method: 'POST',
         body: { reason: reason.trim() || 'Slip regenerated' },
       });
       setRegenerateOpen(false);
       setReason('');
-      notify('Slip PDF regenerated. The previous version was retained as a revision.');
+      notify(t('trade.slipRegenerated'));
       load();
     } catch (err) {
       setActionError(err.message);
@@ -874,18 +892,16 @@ function TradeDetailPage({ docType }) {
     }
   }
 
-  if (loading && !data) return <Spinner label={`Loading ${meta.singular}...`} />;
+  if (loading && !data) return <Spinner label={t('trade.loadingNoun', { noun: meta.singular })} />;
   if (error && !data) {
     return (
       <div className="error-panel">
         <AlertCircle size={20} />
         <div>
-          <strong>Could not load the {meta.singular}</strong>
+          <strong>{t("trade.couldNotLoadThe")}{' '}{meta.singular}</strong>
           <p>{error.message}</p>
         </div>
-        <Link to={`/${meta.plural}`} className="btn btn-secondary">
-          Back to list
-        </Link>
+        <Link to={`/${meta.plural}`} className="btn btn-secondary">{t("trade.backToList")}{' '}</Link>
       </div>
     );
   }
@@ -906,16 +922,16 @@ function TradeDetailPage({ docType }) {
   return (
     <div>
       <PageHeader
-        eyebrow={`${meta.singularTitle} slip`}
+        eyebrow={t('trade.eyebrowSlip', { type: meta.singularTitle })}
         title={`${meta.singularTitle} ${transaction.number}`}
-        subtitle={`Document date ${formatDate(transaction.document_date)} - ${party?.display_name || ''}`}
+        subtitle={t('trade.documentDate', { date: formatDate(transaction.document_date), party: party?.display_name || '' })}
         backTo={`/${meta.plural}`}
-        backLabel={`Back to ${meta.plural}`}
+        backLabel={meta.backLabel}
         actions={
           <div className="header-buttons">
             {canEdit ? (
               <button type="button" className="btn btn-secondary" onClick={() => setEditing(true)}>
-                <Edit3 size={16} /> Edit {meta.singular}
+                <Edit3 size={16} />{' '}{t('trade.editNounTitle', { noun: meta.singular })}{' '}
               </button>
             ) : null}
             {permissions?.can_cancel ? (
@@ -928,7 +944,7 @@ function TradeDetailPage({ docType }) {
                   setCancelOpen(true);
                 }}
               >
-                <XCircle size={16} /> Cancel {meta.singular}
+                <XCircle size={16} />{' '}{t('trade.cancelNoun', { noun: meta.singular })}{' '}
               </button>
             ) : null}
           </div>
@@ -937,13 +953,13 @@ function TradeDetailPage({ docType }) {
 
       <div className="detail-grid">
         <div>
-          <span>Serial number</span>
+          <span>{t("trade.serialNumber")}</span>
           <strong className="mono">{transaction.number}</strong>
         </div>
         <div>
-          <span>Status</span>
+          <span>{t("trade.status")}</span>
           <strong>
-            <Badge tone={transaction.status === 'cancelled' ? 'red' : 'green'}>{transaction.status}</Badge>
+            <Badge tone={transaction.status === 'cancelled' ? 'red' : 'green'}>{statusLabel(t, transaction.status)}</Badge>
           </strong>
         </div>
         <div>
@@ -951,15 +967,15 @@ function TradeDetailPage({ docType }) {
           <strong>{party?.display_name || '-'}</strong>
         </div>
         <div>
-          <span>Final total</span>
+          <span>{t("trade.finalTotal")}</span>
           <strong>{formatMoney(transaction.total)}</strong>
         </div>
         <div>
-          <span>Slip number</span>
-          <strong className="mono">{slip?.slip_no || 'Not generated'}</strong>
+          <span>{t("trade.slipNumber")}</span>
+          <strong className="mono">{slip?.slip_no || t('trade.notGenerated')}</strong>
         </div>
         <div>
-          <span>Created</span>
+          <span>{t("trade.created")}</span>
           <strong>{transaction.created_by_name || '-'}</strong>
           <span>{formatDateTime(transaction.created_at)}</span>
         </div>
@@ -968,23 +984,21 @@ function TradeDetailPage({ docType }) {
       <section className="panel balance-panel">
         <div className="panel-head">
           <div>
-            <h2>{meta.partyLabel} balance</h2>
-            <p>
-              Previous balance before this bill, the current bill amount, and the resulting final balance.
-            </p>
+            <h2>{meta.partyLabel}{' '}{t("trade.balance")}</h2>
+            <p>{t("trade.previousBalanceBeforeThisBillTheCurrent")}{' '}</p>
           </div>
         </div>
         <div className="balance-cards">
           <div className="balance-card">
-            <span>Previous balance</span>
+            <span>{t("trade.previousBalance")}</span>
             <strong>{formatMoney(balances?.previous_balance ?? 0)}</strong>
           </div>
           <div className="balance-card">
-            <span>Current bill</span>
+            <span>{t("trade.currentBill")}</span>
             <strong>{formatMoney(balances?.current_bill ?? transaction.total)}</strong>
           </div>
           <div className="balance-card balance-card-final">
-            <span>Final balance</span>
+            <span>{t("trade.finalBalance")}</span>
             <strong>{formatMoney(balances?.final_balance ?? transaction.total)}</strong>
           </div>
         </div>
@@ -994,9 +1008,9 @@ function TradeDetailPage({ docType }) {
         <div className="alert alert-warning">
           <AlertCircle size={17} />
           <div>
-            <strong>Cancelled on {formatDateTime(transaction.cancelled_at)}</strong>
+            <strong>{t("trade.cancelledOn")}{' '}{formatDateTime(transaction.cancelled_at)}</strong>
             <p>
-              {transaction.cancel_reason} (by {transaction.cancelled_by_name || 'system'})
+              {transaction.cancel_reason}{' '}{t("trade.by")}{' '}{transaction.cancelled_by_name || t('common.system')})
             </p>
           </div>
         </div>
@@ -1007,39 +1021,38 @@ function TradeDetailPage({ docType }) {
           <div className="panel-head">
             <div>
               <h2>
-                <FileText size={17} /> Slip PDF
-              </h2>
-              <p>Generated locally and stored with the transaction. Re-exporting never duplicates the transaction.</p>
+                <FileText size={17} />{' '}{t("trade.slipPdf")}{' '}</h2>
+              <p>{t("trade.generatedLocallyAndStoredWithTheTransaction")}</p>
             </div>
           </div>
           {slip ? (
             <div className="detail-grid three">
               <div>
-                <span>Slip no</span>
+                <span>{t("trade.slipNo")}</span>
                 <strong className="mono">{slip.slip_no}</strong>
               </div>
               <div>
-                <span>Status</span>
+                <span>{t("trade.status")}</span>
                 <strong>
-                  <Badge tone={slip.status === 'cancelled' ? 'red' : 'green'}>{slip.status}</Badge>
+                  <Badge tone={slip.status === 'cancelled' ? 'red' : 'green'}>{statusLabel(t, slip.status)}</Badge>
                 </strong>
               </div>
               <div>
-                <span>Version</span>
-                <strong>v{slip.version}</strong>
+                <span>{t("trade.version")}</span>
+                <strong>{t("trade.v")}{slip.version}</strong>
               </div>
               <div>
-                <span>Generated by</span>
+                <span>{t("trade.generatedBy")}</span>
                 <strong>{slip.generated_by_name || '-'}</strong>
                 <span>{formatDateTime(slip.generated_at)}</span>
               </div>
               <div>
-                <span>Last exported by</span>
+                <span>{t("trade.lastExportedBy")}</span>
                 <strong>{slip.last_exported_by_name || '-'}</strong>
-                <span>{slip.last_exported_at ? formatDateTime(slip.last_exported_at) : 'Not exported yet'}</span>
+                <span>{slip.last_exported_at ? formatDateTime(slip.last_exported_at) : t('trade.notExportedYet')}</span>
               </div>
               <div>
-                <span>File</span>
+                <span>{t("trade.file")}</span>
                 <strong className="small">{slip.filename}</strong>
               </div>
             </div>
@@ -1047,8 +1060,8 @@ function TradeDetailPage({ docType }) {
             <div className="alert alert-warning">
               <AlertCircle size={17} />
               <div>
-                <strong>No slip PDF is saved yet</strong>
-                <p>Generate the slip to persist a PDF for later retrieval and export.</p>
+                <strong>{t("trade.noSlipPdfIsSavedYet")}</strong>
+                <p>{t("trade.generateTheSlipToPersistAPdf")}</p>
               </div>
             </div>
           )}
@@ -1060,23 +1073,20 @@ function TradeDetailPage({ docType }) {
           <div className="header-buttons" style={{ flexWrap: 'wrap' }}>
             {canPreview ? (
               <a
-                href={`/api/${meta.plural}/${id}/slip/preview`}
+                href={`/api/${meta.plural}/${id}/slip/preview?lang=${currentLanguage()}`}
                 target="_blank"
                 rel="noreferrer"
                 className="btn btn-secondary"
               >
-                <Eye size={15} /> Preview
-              </a>
+                <Eye size={15} />{' '}{t("trade.preview")}{' '}</a>
             ) : null}
             {canExport && slip ? (
               <button type="button" className="btn btn-secondary" onClick={handleDownload} disabled={busy === 'download'}>
-                {busy === 'download' ? <Loader2 size={15} className="spin" /> : <Download size={15} />} Download PDF
-              </button>
+                {busy === 'download' ? <Loader2 size={15} className="spin" /> : <Download size={15} />}{' '}{t("trade.downloadPdf")}{' '}</button>
             ) : null}
             {canExport && slip ? (
               <button type="button" className="btn btn-secondary" onClick={handleShare} disabled={busy === 'share'}>
-                {busy === 'share' ? <Loader2 size={15} className="spin" /> : <Share2 size={15} />} Share
-              </button>
+                {busy === 'share' ? <Loader2 size={15} className="spin" /> : <Share2 size={15} />}{' '}{t("trade.share")}{' '}</button>
             ) : null}
             {canGenerate ? (
               <button
@@ -1088,7 +1098,7 @@ function TradeDetailPage({ docType }) {
                   setRegenerateOpen(true);
                 }}
               >
-                <RefreshCw size={15} /> {slip ? 'Regenerate slip' : 'Generate slip'}
+                <RefreshCw size={15} /> {slip ? t('trade.regenerateSlip') : t('trade.generateSlip')}
               </button>
             ) : null}
           </div>
@@ -1097,20 +1107,20 @@ function TradeDetailPage({ docType }) {
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h2>Line items</h2>
-              <p>{lines.length} line(s)</p>
+              <h2>{t("trade.lineItems")}</h2>
+              <p>{lines.length}{' '}{t("trade.lineS")}</p>
             </div>
           </div>
           <div className="table-scroll">
             <table className="data-table compact">
               <thead>
                 <tr>
-                  <th>Item</th>
-                  <th className="num">Qty</th>
-                  <th>Unit</th>
+                  <th>{t("trade.item")}</th>
+                  <th className="num">{t("trade.qty")}</th>
+                  <th>{t("trade.unit")}</th>
                   <th className="num">{meta.rateLabel}</th>
-                  <th className="num">Discount</th>
-                  <th className="num">Line total</th>
+                  <th className="num">{t("trade.discount")}</th>
+                  <th className="num">{t("trade.lineTotal")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1134,29 +1144,29 @@ function TradeDetailPage({ docType }) {
           </div>
           <div className="detail-grid three" style={{ marginTop: 12 }}>
             <div>
-              <span>Subtotal</span>
+              <span>{t("trade.subtotal")}</span>
               <strong>{formatMoney(transaction.subtotal)}</strong>
             </div>
             <div>
-              <span>Discount</span>
+              <span>{t("trade.discount")}</span>
               <strong>{formatMoney(transaction.discount_total)}</strong>
             </div>
             <div>
-              <span>Tax</span>
+              <span>{t("trade.tax")}</span>
               <strong>{formatMoney(transaction.tax_total)}</strong>
             </div>
             <div>
-              <span>Additional charges</span>
+              <span>{t("trade.additionalCharges")}</span>
               <strong>{formatMoney(transaction.additional_charges)}</strong>
             </div>
             <div>
-              <span>Final total</span>
+              <span>{t("trade.finalTotal")}</span>
               <strong>{formatMoney(transaction.total)}</strong>
             </div>
           </div>
           {transaction.notes ? (
             <p className="muted" style={{ marginTop: 10 }}>
-              <strong>Notes:</strong> {transaction.notes}
+              <strong>{t("trade.notes2")}</strong> {transaction.notes}
             </p>
           ) : null}
         </section>
@@ -1165,23 +1175,23 @@ function TradeDetailPage({ docType }) {
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>Ledger entries</h2>
-            <p>Posted entries linked to this transaction. Cancellation adds reversing entries instead of editing history.</p>
+            <h2>{t("trade.ledgerEntries")}</h2>
+            <p>{t("trade.postedEntriesLinkedToThisTransactionCancellation")}</p>
           </div>
         </div>
         {!ledgerEntries?.length ? (
-          <p className="panel-empty">No ledger entries reference this transaction.</p>
+          <p className="panel-empty">{t("trade.noLedgerEntriesReferenceThisTransaction")}</p>
         ) : (
           <div className="table-scroll">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Date</th>
-                  <th>Account</th>
-                  <th className="num">Debit</th>
-                  <th className="num">Credit</th>
-                  <th>Source</th>
-                  <th>Posted at</th>
+                  <th>{t("trade.date")}</th>
+                  <th>{t("trade.account")}</th>
+                  <th className="num">{t("trade.debit")}</th>
+                  <th className="num">{t("trade.credit")}</th>
+                  <th>{t("trade.source")}</th>
+                  <th>{t("trade.postedAt")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1196,7 +1206,7 @@ function TradeDetailPage({ docType }) {
                     </td>
                     <td className="num">{entry.direction === 'debit' ? formatMoney(entry.amount) : '-'}</td>
                     <td className="num">{entry.direction === 'credit' ? formatMoney(entry.amount) : '-'}</td>
-                    <td>{entry.source}</td>
+                    <td>{sourceLabel(t, entry.source)}</td>
                     <td>{formatDateTime(entry.posted_at || entry.created_at)}</td>
                   </tr>
                 ))}
@@ -1216,9 +1226,9 @@ function TradeDetailPage({ docType }) {
             setEditing(false);
             if (searchParams.get('edit')) setSearchParams({}, { replace: true });
             if (saved.slip_error) {
-              notify(`Transaction updated, but slip PDF failed: ${saved.slip_error}`, 'error');
+              notify(t('trade.updatedSlipFailed', { error: saved.slip_error }), 'error');
             } else {
-              notify(`${meta.singularTitle} updated and slip PDF refreshed.`);
+              notify(t('trade.updatedWithSlip', { type: meta.singularTitle }));
             }
             load();
           }}
@@ -1227,17 +1237,15 @@ function TradeDetailPage({ docType }) {
 
       {cancelOpen ? (
         <Modal
-          title={`Cancel ${meta.singular} ${transaction.number}`}
-          subtitle="Cancellation posts reversing stock and ledger entries. The original transaction and slip PDF remain in history."
+          title={t('trade.cancelTradeTitle', { noun: meta.singular, number: transaction.number })}
+          subtitle={t("trade.cancellationPostsReversingStockAndLedgerEntries")}
           onClose={() => setCancelOpen(false)}
           danger
           footer={
             <>
-              <button type="button" className="btn btn-ghost" onClick={() => setCancelOpen(false)}>
-                Keep transaction
-              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setCancelOpen(false)}>{t("trade.keepTransaction")}{' '}</button>
               <button type="submit" form="cancel-trade-form" className="btn btn-danger" disabled={busy === 'cancel'}>
-                {busy === 'cancel' ? <Loader2 size={15} className="spin" /> : <XCircle size={15} />} Cancel {meta.singular}
+                {busy === 'cancel' ? <Loader2 size={15} className="spin" /> : <XCircle size={15} />}{' '}{t('trade.cancelNoun', { noun: meta.singular })}
               </button>
             </>
           }
@@ -1249,14 +1257,13 @@ function TradeDetailPage({ docType }) {
           ) : null}
           <form id="cancel-trade-form" onSubmit={cancelTransaction}>
             <label className="field">
-              <span className="field-label">
-                Reason <em>*</em>
+              <span className="field-label">{t("trade.reason")}{' '}<em>*</em>
               </span>
               <textarea
                 rows={3}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="Explain why this document is being cancelled"
+                placeholder={t("trade.explainWhyThisDocumentIsBeingCancelled")}
                 autoFocus
               />
             </label>
@@ -1266,21 +1273,15 @@ function TradeDetailPage({ docType }) {
 
       {regenerateOpen ? (
         <Modal
-          title={slip ? 'Regenerate slip PDF' : 'Generate slip PDF'}
-          subtitle={
-            slip
-              ? 'The previous PDF version is retained as an immutable revision; the underlying transaction is not duplicated.'
-              : 'A PDF slip will be generated locally and saved with this transaction.'
-          }
+          title={slip ? t('trade.regenerateSlipPdfTitle') : t('trade.generateSlipPdfTitle')}
+          subtitle={slip ? t('trade.regenerateSlipSubtitle') : t('trade.generateSlipSubtitle')}
           onClose={() => setRegenerateOpen(false)}
           footer={
             <>
-              <button type="button" className="btn btn-ghost" onClick={() => setRegenerateOpen(false)}>
-                Cancel
-              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setRegenerateOpen(false)}>{t("trade.cancel")}{' '}</button>
               <button type="submit" form="regenerate-slip-form" className="btn btn-primary" disabled={busy === 'regenerate'}>
                 {busy === 'regenerate' ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}
-                {slip ? 'Regenerate slip' : 'Generate slip'}
+                {slip ? t('trade.regenerateSlip') : t('trade.generateSlip')}
               </button>
             </>
           }
@@ -1292,11 +1293,11 @@ function TradeDetailPage({ docType }) {
           ) : null}
           <form id="regenerate-slip-form" onSubmit={regenerateSlip}>
             <label className="field">
-              <span className="field-label">Revision note</span>
+              <span className="field-label">{t("trade.revisionNote")}</span>
               <input
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="Optional reason for this revision"
+                placeholder={t("trade.optionalReasonForThisRevision")}
                 autoFocus
               />
             </label>

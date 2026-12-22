@@ -1,9 +1,11 @@
+import { useTranslation } from 'react-i18next';
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { CheckCircle2, AlertTriangle, Info, X } from 'lucide-react';
 
 const ToastContext = createContext(null);
 
 export function ToastProvider({ children }) {
+  const { t } = useTranslation();
   const [toasts, setToasts] = useState([]);
 
   const dismiss = useCallback((id) => {
@@ -31,7 +33,7 @@ export function ToastProvider({ children }) {
             <div key={toast.id} className={`toast toast-${toast.type}`}>
               <Icon size={18} />
               <span>{toast.message}</span>
-              <button type="button" onClick={() => dismiss(toast.id)} aria-label="Dismiss">
+              <button type="button" onClick={() => dismiss(toast.id)} aria-label={t("common.dismiss")}>
                 <X size={15} />
               </button>
             </div>

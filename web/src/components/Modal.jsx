@@ -1,8 +1,10 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 export default function Modal({ title, subtitle, onClose, children, footer, size = 'md', danger = false }) {
+  const { t } = useTranslation();
   const titleId = useId();
   const dialogRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -72,7 +74,7 @@ export default function Modal({ title, subtitle, onClose, children, footer, size
             <h2 id={titleId}>{title}</h2>
             {subtitle ? <p>{subtitle}</p> : null}
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog">
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={t("common.closeDialog")}>
             <X size={18} aria-hidden="true" />
           </button>
         </div>

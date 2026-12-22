@@ -1,6 +1,10 @@
+import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 
-export function Spinner({ label = 'Loading…', hint = 'Syncing the latest records…' }) {
+export function Spinner({ label, hint }) {
+  const { t } = useTranslation();
+  const resolvedLabel = label || t('common.loading');
+  const resolvedHint = hint === undefined ? t('common.syncingLatestRecords') : hint;
   return (
     <div className="loading-block" role="status" aria-live="polite">
       <span className="loader-orbit" aria-hidden="true">
@@ -10,8 +14,8 @@ export function Spinner({ label = 'Loading…', hint = 'Syncing the latest recor
         </span>
       </span>
       <span className="loading-copy">
-        <strong>{label}</strong>
-        <small>{hint}</small>
+        <strong>{resolvedLabel}</strong>
+        <small>{resolvedHint}</small>
       </span>
     </div>
   );
@@ -22,9 +26,10 @@ export function SkeletonLine({ width = '100%', height = 14, className = '' }) {
 }
 
 export function TableSkeleton({ rows = 6, cols = 5 }) {
+  const { t } = useTranslation();
   return (
     <div className="skeleton-table" role="status" aria-live="polite">
-      <span className="sr-only">Loading records…</span>
+      <span className="sr-only">{t("common.loadingRecords")}</span>
       <div aria-hidden="true">
         {Array.from({ length: rows }).map((_, r) => (
           <div className="skeleton-row" key={r}>
@@ -39,9 +44,10 @@ export function TableSkeleton({ rows = 6, cols = 5 }) {
 }
 
 export function PageSkeleton({ withHeader = true }) {
+  const { t } = useTranslation();
   return (
     <div className="page-skeleton" role="status" aria-live="polite">
-      <span className="sr-only">Loading page…</span>
+      <span className="sr-only">{t("common.loadingPage")}</span>
       <div aria-hidden="true">
         {withHeader ? (
           <div className="skeleton-header">
@@ -63,9 +69,10 @@ export function PageSkeleton({ withHeader = true }) {
 }
 
 export function FormSkeleton() {
+  const { t } = useTranslation();
   return (
     <div className="page-skeleton" role="status" aria-live="polite">
-      <span className="sr-only">Loading form…</span>
+      <span className="sr-only">{t("common.loadingForm")}</span>
       <div aria-hidden="true">
         <div className="skeleton-header">
           <SkeletonLine width="30%" height={22} />
@@ -87,9 +94,10 @@ export function FormSkeleton() {
 }
 
 export function DetailSkeleton() {
+  const { t } = useTranslation();
   return (
     <div className="page-skeleton" role="status" aria-live="polite">
-      <span className="sr-only">Loading details…</span>
+      <span className="sr-only">{t("common.loadingDetails")}</span>
       <div aria-hidden="true">
         <div className="skeleton-header">
           <SkeletonLine width="28%" height={22} />

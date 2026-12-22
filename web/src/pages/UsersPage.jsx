@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { UserPlus, Save, ArrowLeft, Loader2, AlertCircle, ShieldCheck, UserCircle2 } from 'lucide-react';
@@ -11,14 +12,22 @@ import EmptyState from '../components/EmptyState.jsx';
 import { TableSkeleton } from '../components/Loading.jsx';
 import { formatDateTime, initials } from '../utils.js';
 
-const ROLE_HELP = {
-  admin: 'Full access, including user accounts, settings and backups.',
-  manager: 'Maintains masters, stock, accounts and reports. No user administration.',
-  operator: 'Everyday data entry with read access to most records.',
-  stock: 'Stock audits and item quantities, with limited master access.',
+const ROLE_HELP_KEYS = {
+  admin: 'users.roleHelpAdmin',
+  manager: 'users.roleHelpManager',
+  operator: 'users.roleHelpOperator',
+  stock: 'users.roleHelpStock',
+};
+
+const ROLE_LABEL_KEYS = {
+  admin: 'users.roleAdmin',
+  manager: 'users.roleManager',
+  operator: 'users.roleOperator',
+  stock: 'users.roleStock',
 };
 
 export default function UsersPage() {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -40,8 +49,8 @@ export default function UsersPage() {
       <div className="error-panel">
         <ShieldCheck size={22} />
         <div>
-          <strong>Administrator access required</strong>
-          <p>Only an administrator can manage user accounts.</p>
+          <strong>{t("users.administratorAccessRequired")}</strong>
+          <p>{t("users.onlyAnAdministratorCanManageUserAccounts")}</p>
         </div>
       </div>
     );
@@ -50,13 +59,12 @@ export default function UsersPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Administration"
-        title="User accounts"
-        subtitle="Local users, roles and activation. Passwords are stored as salted scrypt hashes."
+        eyebrow={t("users.administration")}
+        title={t("users.userAccounts")}
+        subtitle={t("users.localUsersRolesAndActivationPasswordsAre")}
         actions={
           <Link to="/users/new" className="btn btn-primary">
-            <UserPlus size={16} /> New user
-          </Link>
+            <UserPlus size={16} />{' '}{t("users.newUser")}{' '}</Link>
         }
       />
 
@@ -67,23 +75,23 @@ export default function UsersPage() {
           <div className="error-panel">
             <AlertCircle size={20} />
             <div>
-              <strong>Could not load users</strong>
+              <strong>{t("users.couldNotLoadUsers")}</strong>
               <p>{error.message}</p>
             </div>
           </div>
         ) : rows.length === 0 ? (
-          <EmptyState icon={UserCircle2} title="No users" message="Create the first user account." />
+          <EmptyState icon={UserCircle2} title={t("users.noUsers")} message={t("users.createTheFirstUserAccount")} />
         ) : (
           <div className="table-scroll">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>User</th>
-                  <th>Username</th>
-                  <th>Role</th>
-                  <th>Status</th>
-                  <th>Created</th>
-                  <th className="actions-col">Actions</th>
+                  <th>{t("users.user")}</th>
+                  <th>{t("users.username")}</th>
+                  <th>{t("users.role")}</th>
+                  <th>{t("users.status")}</th>
+                  <th>{t("users.created")}</th>
+                  <th className="actions-col">{t("users.actions")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -94,22 +102,20 @@ export default function UsersPage() {
                         <span className="avatar avatar-sm">{initials(row.full_name)}</span>
                         <div>
                           <strong>{row.full_name}</strong>
-                          {row.id === user?.id ? <small className="muted">That is you</small> : null}
+                          {row.id === user?.id ? <small className="muted">{t("users.thatIsYou")}</small> : null}
                         </div>
                       </div>
                     </td>
                     <td>{row.username}</td>
                     <td>
                       <Badge tone={row.role === 'admin' ? 'purple' : row.role === 'manager' ? 'blue' : 'gray'}>
-                        {row.role}
+                        {ROLE_LABEL_KEYS[row.role] ? t(ROLE_LABEL_KEYS[row.role]) : row.role}
                       </Badge>
                     </td>
-                    <td>{row.active ? <Badge tone="green" dot>Active</Badge> : <Badge tone="gray">Inactive</Badge>}</td>
+                    <td>{row.active ? <Badge tone="green" dot>{t("users.active")}</Badge> : <Badge tone="gray">{t("users.inactive")}</Badge>}</td>
                     <td>{formatDateTime(row.created_at)}</td>
                     <td className="actions-col">
-                      <Link to={`/users/${row.id}`} className="btn btn-secondary btn-sm">
-                        Open
-                      </Link>
+                      <Link to={`/users/${row.id}`} className="btn btn-secondary btn-sm">{t("users.open")}{' '}</Link>
                     </td>
                   </tr>
                 ))}
@@ -123,6 +129,7 @@ export default function UsersPage() {
 }
 
 export function UserFormPage() {
+  const { t } = useTranslation();
   const { id } = useParams();
   const isEdit = Boolean(id);
   const navigate = useNavigate();
@@ -172,14 +179,14 @@ export function UserFormPage() {
     event.preventDefault();
     if (saving) return;
     const nextErrors = {};
-    if (!isEdit && !values.username.trim()) nextErrors.username = 'Username is required.';
-    if (!values.full_name.trim()) nextErrors.full_name = 'Full name is required.';
-    if (!isEdit && !values.password) nextErrors.password = 'Password is required.';
+    if (!isEdit && !values.username.trim()) nextErrors.username = t('users.usernameRequired');
+    if (!values.full_name.trim()) nextErrors.full_name = t('users.fullNameRequired');
+    if (!isEdit && !values.password) nextErrors.password = t('users.passwordRequired');
     if (values.password && values.password !== values.confirm_password) {
-      nextErrors.confirm_password = 'Passwords do not match.';
+      nextErrors.confirm_password = t('users.passwordsDoNotMatch');
     }
     if (values.password && values.password.length < (settings.min_password_length || 8)) {
-      nextErrors.password = `Use at least ${settings.min_password_length || 8} characters.`;
+      nextErrors.password = t('users.passwordMin', { count: settings.min_password_length || 8 });
     }
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
@@ -198,7 +205,7 @@ export function UserFormPage() {
       const saved = isEdit
         ? await api(`/users/${id}`, { method: 'PUT', body: payload })
         : await api('/users', { method: 'POST', body: payload });
-      notify(isEdit ? 'User updated.' : 'User created.');
+      notify(isEdit ? t('users.userUpdated') : t('users.userCreated'));
       navigate(`/users/${saved.id}`, { replace: true });
     } catch (error) {
       if (error.fields) setErrors(error.fields);
@@ -214,18 +221,17 @@ export function UserFormPage() {
   return (
     <div className="form-page">
       <PageHeader
-        title={isEdit ? 'Edit user' : 'New user'}
-        subtitle="Users sign in locally. Roles determine which modules and actions are available."
+        title={isEdit ? t('users.editUser') : t('users.newUserTitle')}
+        subtitle={t("users.usersSignInLocallyRolesDetermineWhich")}
         backTo="/users"
-        backLabel="Back to users"
+        backLabel={t('users.backToUsers')}
         actions={
           <div className="header-buttons">
             <Link to="/users" className="btn btn-ghost">
-              <ArrowLeft size={16} /> Cancel
-            </Link>
+              <ArrowLeft size={16} className="rtl-flip" />{' '}{t("users.cancel")}{' '}</Link>
             <button form="user-form" type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-              {saving ? 'Saving…' : 'Save user'}
+              {saving ? t('users.saving') : t('users.saveUser')}
             </button>
           </div>
         }
@@ -239,42 +245,42 @@ export function UserFormPage() {
       ) : null}
 
       <form id="user-form" className="form-card" onSubmit={submit} autoComplete="off">
-        <h2>Account</h2>
+        <h2>{t("users.account")}</h2>
         <div className="form-grid two">
           <label className={`field ${errors.username ? 'has-error' : ''}`}>
-            <span className="field-label">Username <em>*</em></span>
+            <span className="field-label">{t("users.username")}{' '}<em>*</em></span>
             <input
               value={values.username}
               disabled={isEdit}
               onChange={(e) => setField('username', e.target.value)}
-              placeholder="e.g. cashier1"
+              placeholder={t("users.eGCashier1")}
               autoComplete="off"
             />
-            {isEdit ? <span className="hint">The username cannot be changed after creation.</span> : null}
+            {isEdit ? <span className="hint">{t("users.theUsernameCannotBeChangedAfterCreation")}</span> : null}
             {errors.username ? <span className="field-error">{errors.username}</span> : null}
           </label>
           <label className={`field ${errors.full_name ? 'has-error' : ''}`}>
-            <span className="field-label">Full name <em>*</em></span>
+            <span className="field-label">{t("users.fullName")}{' '}<em>*</em></span>
             <input
               value={values.full_name}
               onChange={(e) => setField('full_name', e.target.value)}
-              placeholder="Displayed name"
+              placeholder={t("users.displayedName")}
             />
             {errors.full_name ? <span className="field-error">{errors.full_name}</span> : null}
           </label>
           <label className="field">
-            <span className="field-label">Role <em>*</em></span>
+            <span className="field-label">{t("users.role")}{' '}<em>*</em></span>
             <select value={values.role} onChange={(e) => setField('role', e.target.value)}>
               {(roles || ['admin', 'manager', 'operator', 'stock']).map((role) => (
                 <option key={role} value={role}>
-                  {role}
+                  {ROLE_LABEL_KEYS[role] ? t(ROLE_LABEL_KEYS[role]) : role}
                 </option>
               ))}
             </select>
-            <span className="hint">{ROLE_HELP[values.role] || ''}</span>
+            <span className="hint">{ROLE_HELP_KEYS[values.role] ? t(ROLE_HELP_KEYS[values.role]) : ''}</span>
           </label>
           <div className="field">
-            <span className="field-label">Status</span>
+            <span className="field-label">{t("users.status")}</span>
             <label className="switch-row">
               <input
                 type="checkbox"
@@ -282,34 +288,34 @@ export function UserFormPage() {
                 onChange={(e) => setField('active', e.target.checked)}
               />
               <span className="switch" aria-hidden="true" />
-              <span className="switch-copy">{values.active ? 'Active — user may sign in' : 'Inactive — sign-in blocked'}</span>
+              <span className="switch-copy">{values.active ? t('users.activeMaySignIn') : t('users.inactiveSignInBlocked')}</span>
             </label>
           </div>
         </div>
 
-        <h2>{isEdit ? 'Reset password (optional)' : 'Password'}</h2>
+        <h2>{isEdit ? t('users.resetPasswordOptional') : t('users.password')}</h2>
         <div className="form-grid two">
           <label className={`field ${errors.password ? 'has-error' : ''}`}>
             <span className="field-label">
-              {isEdit ? 'New password' : 'Password'} {!isEdit ? <em>*</em> : null}
+              {isEdit ? t('users.newPassword') : t('users.password')} {!isEdit ? <em>*</em> : null}
             </span>
             <input
               type="password"
               value={values.password}
               onChange={(e) => setField('password', e.target.value)}
-              placeholder={isEdit ? 'Leave blank to keep the current password' : 'At least 8 characters'}
+              placeholder={isEdit ? t('users.leaveBlankToKeepPassword') : t('users.atLeast8Characters')}
               autoComplete="new-password"
             />
-            {isEdit ? <span className="hint">Changing the password immediately ends other active sessions.</span> : null}
+            {isEdit ? <span className="hint">{t("users.changingThePasswordImmediatelyEndsOtherActive")}</span> : null}
             {errors.password ? <span className="field-error">{errors.password}</span> : null}
           </label>
           <label className={`field ${errors.confirm_password ? 'has-error' : ''}`}>
-            <span className="field-label">Confirm password {(!isEdit || values.password) ? <em>*</em> : null}</span>
+            <span className="field-label">{t("users.confirmPassword")}{' '}{(!isEdit || values.password) ? <em>*</em> : null}</span>
             <input
               type="password"
               value={values.confirm_password}
               onChange={(e) => setField('confirm_password', e.target.value)}
-              placeholder="Repeat the password"
+              placeholder={t("users.repeatThePassword")}
               autoComplete="new-password"
             />
             {errors.confirm_password ? <span className="field-error">{errors.confirm_password}</span> : null}

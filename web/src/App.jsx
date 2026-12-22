@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { lazy } from 'react';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, ScrollRestoration } from 'react-router-dom';
 import { SpeedInsights } from '@vercel/speed-insights/react';
@@ -76,6 +77,19 @@ function genericRoutes(resourceKey, basePath) {
   ];
 }
 
+function SupplierReportsRoute() {
+  const { t } = useTranslation();
+  return (
+    <GenericListPage
+      resourceKey="suppliers"
+      basePath="/reports/suppliers"
+      eyebrow={t('app.reports')}
+      title={t('app.supplierReports')}
+      subtitle={t('app.searchSuppliersByNameMobileEmailCnic')}
+    />
+  );
+}
+
 const children = [
   { index: true, element: <DashboardPage /> },
   { path: 'settings', element: <SettingsDashboardPage /> },
@@ -118,15 +132,7 @@ const children = [
   { path: 'reports/customers/:id', element: <GenericFormPage resourceKey="customers" basePath="/reports/customers" /> },
   {
     path: 'reports/suppliers',
-    element: (
-      <GenericListPage
-        resourceKey="suppliers"
-        basePath="/reports/suppliers"
-        eyebrow="Reports"
-        title="Supplier reports"
-        subtitle="Search suppliers by name, mobile, email, CNIC and city, then export the active result set."
-      />
-    ),
+    element: <SupplierReportsRoute />,
   },
   { path: 'reports/suppliers/new', element: <GenericFormPage resourceKey="suppliers" basePath="/reports/suppliers" /> },
   { path: 'reports/suppliers/:id', element: <GenericFormPage resourceKey="suppliers" basePath="/reports/suppliers" /> },

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { MapPin, Loader2, AlertTriangle } from 'lucide-react';
 import { api } from '../api.js';
@@ -8,6 +9,7 @@ import Modal from '../components/Modal.jsx';
 import RefSelect from '../components/RefSelect.jsx';
 
 export default function CustomersPage({ reportMode = false }) {
+  const { t } = useTranslation();
   const { has } = useAuth();
   const { notify } = useToast();
   const [currentQuery, setCurrentQuery] = useState({});
@@ -23,20 +25,15 @@ export default function CustomersPage({ reportMode = false }) {
       <ResourceList
         resourceKey="customers"
         reportMode={reportMode}
-        title={reportMode ? 'Customer reports' : 'Customers'}
-        subtitle={
-          reportMode
-            ? 'Search the customer register by registration date, name, account code, CNIC, manual code, group and location.'
-            : undefined
-        }
-        eyebrow={reportMode ? 'Reports' : undefined}
+        title={reportMode ? t('layout.titleCustomerReports') : undefined}
+        subtitle={reportMode ? t('customers.reportSubtitle') : undefined}
+        eyebrow={reportMode ? t('layout.navReports') : undefined}
         onQueryChange={setCurrentQuery}
         reloadToken={reload}
         extraToolbar={
           has('masters.write') ? (
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBulkOpen(true)}>
-              <MapPin size={15} /> Update area/sector
-            </button>
+              <MapPin size={15} />{' '}{t("customers.updateAreaSector")}{' '}</button>
           ) : null
         }
       />
@@ -48,7 +45,7 @@ export default function CustomersPage({ reportMode = false }) {
         onDone={(count) => {
           setBulkOpen(false);
           setReload((n) => n + 1);
-          notify(`${count} customer record(s) updated.`, 'success');
+          notify(t('customers.recordsUpdated', { count }), 'success');
         }}
       />
     </>
@@ -56,6 +53,7 @@ export default function CustomersPage({ reportMode = false }) {
 }
 
 function BulkLocationModal({ open, filters, hasCriteria, onClose, onDone }) {
+  const { t } = useTranslation();
   const [sectorId, setSectorId] = useState(null);
   const [areaId, setAreaId] = useState(null);
   const [count, setCount] = useState(null);
@@ -109,15 +107,13 @@ function BulkLocationModal({ open, filters, hasCriteria, onClose, onDone }) {
 
   return (
     <Modal
-      title="Bulk Update Area / Sector"
-      subtitle="Only customers matching the active report filters are affected."
+      title={t("customers.bulkUpdateAreaSector")}
+      subtitle={t("customers.onlyCustomersMatchingTheActiveReportFilters")}
       open={open}
       onClose={saving ? () => {} : onClose}
       footer={
         <>
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>
-            Cancel
-          </button>
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>{t("customers.cancel")}{' '}</button>
           <button
             type="button"
             className="btn btn-primary"
@@ -125,7 +121,7 @@ function BulkLocationModal({ open, filters, hasCriteria, onClose, onDone }) {
             disabled={saving || !confirmed || (!sectorId && !areaId) || count === 0}
           >
             {saving ? <Loader2 size={16} className="spin" /> : <MapPin size={16} />}
-            {saving ? 'Applying…' : 'Apply update'}
+            {saving ? t('common.saving') : t('customers.applyUpdate')}
           </button>
         </>
       }
@@ -136,34 +132,31 @@ function BulkLocationModal({ open, filters, hasCriteria, onClose, onDone }) {
         </div>
       ) : null}
       <div className="preview-count">
-        <span>Matching customers</span>
+        <span>{t("customers.matchingCustomers")}</span>
         <strong>{loadingCount ? '…' : count === null ? '—' : count.toLocaleString()}</strong>
       </div>
       {!hasCriteria ? (
         <div className="alert alert-warning">
           <AlertTriangle size={17} />
           <div>
-            <strong>No filters are active.</strong>
-            <p>This action would update every customer record. Apply filters first where possible.</p>
+            <strong>{t("customers.noFiltersAreActive")}</strong>
+            <p>{t("customers.thisActionWouldUpdateEveryCustomerRecord")}</p>
           </div>
         </div>
       ) : null}
       <div className="form-grid two">
         <label className="field">
-          <span className="field-label">New sector</span>
-          <RefSelect refName="sectors" value={sectorId} onChange={setSectorId} placeholder="Keep current sector" allowInline />
+          <span className="field-label">{t("customers.newSector")}</span>
+          <RefSelect refName="sectors" value={sectorId} onChange={setSectorId} placeholder={t("customers.keepCurrentSector")} allowInline />
         </label>
         <label className="field">
-          <span className="field-label">New area</span>
-          <RefSelect refName="areas" value={areaId} onChange={setAreaId} placeholder="Keep current area" allowInline />
+          <span className="field-label">{t("customers.newArea")}</span>
+          <RefSelect refName="areas" value={areaId} onChange={setAreaId} placeholder={t("customers.keepCurrentArea")} allowInline />
         </label>
       </div>
       <label className="checkbox-row">
         <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-        <span>
-          I confirm this change will update {count === null ? 'the matching' : count.toLocaleString()} customer record(s).
-          Before/after location values are written to the audit trail.
-        </span>
+        <span>{t("customers.iConfirmThisChangeWillUpdate")}{' '}{count === null ? 'the matching' : count.toLocaleString()}{' '}{t("customers.customerRecordSBeforeAfterLocationValues")}{' '}</span>
       </label>
     </Modal>
   );

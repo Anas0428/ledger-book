@@ -1,0 +1,23 @@
+export default {
+  "loadingSettings": "ترتیبات لوڈ ہو رہی ہیں…",
+  "administration": "انتظامیہ",
+  "miscSettings": "متفرق ترتیبات",
+  "validationRulesLocaleItemLabelsSecurityPolicy": "توثیق کے قواعد، لوکیل، آئٹم لیبلز، سیکیورٹی پالیسی اور بیک اپ رویہ۔",
+  "yourRoleCanViewSettingsButCannot": "آپ کا کردار ترتیبات دیکھ سکتا ہے مگر تبدیل نہیں کر سکتا۔",
+  "localDataStore": "مقامی ڈیٹا اسٹور",
+  "theDatabaseAttachmentsAndBackupsStayOn": "ڈیٹا بیس، منسلکات اور بیک اپ اسی ورک اسٹیشن پر رہتے ہیں۔",
+  "databaseFile": "ڈیٹا بیس فائل",
+  "network": "نیٹ ورک",
+  "offlineFirstNoExternalServices": "آف لائن اولین · کوئی بیرونی سروسز نہیں",
+  "settingsStartupDashboard": "ترتیبات کا آغاز ڈیش بورڈ",
+  "settings": "ترتیبات",
+  "everyAdministrativeMasterDataInventoryAndAccount": "اس ورک اسٹیشن پر دستیاب ہر انتظامی، ماسٹر ڈیٹا، انوینٹری اور اکاؤنٹ ماڈیول۔",
+  "modules": "ماڈیولز",
+  "restrictedForYourRole": "آپ کے کردار کے لیے محدود",
+  "languageDescription": "ایپلیکیشن، فارمز، پیغامات اور پرنٹ شدہ دستاویزات میں استعمال ہونے والی زبان منتخب کریں۔",
+  "settingsSaved": "ترتیبات محفوظ ہو گئیں۔",
+  "saveSettings": "ترتیبات محفوظ کریں",
+  "enabled": "فعال",
+  "disabled": "غیر فعال",
+  "resolvedByLocalService": "مقامی سروس کے ذریعے طے شدہ"
+};

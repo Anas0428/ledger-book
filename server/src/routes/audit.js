@@ -3,6 +3,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { listAuditEvents, actionLabel } from '../core/audit.js';
 import { getDb } from '../db/database.js';
 import { notFound } from '../core/errors.js';
+import { resolveLanguage, t as tr } from '../i18n/index.js';
 
 const router = express.Router();
 
@@ -62,7 +63,10 @@ router.get('/export', requirePermission('audit.read'), async (req, res, next) =>
       page += 1;
     } while (collected.length < total && page <= 500);
     const rows = collected.map(parseEvent);
-    const header = ['Date', 'Actor', 'Entity', 'Record', 'Action', 'Reason', 'Before', 'After'];
+    const lang = resolveLanguage(req);
+    const header = ['auditDate', 'auditActor', 'auditEntity', 'auditRecord', 'auditAction', 'auditReason', 'auditBefore', 'auditAfter'].map(
+      (key) => tr(lang, key),
+    );
     const escape = (value) => {
       let text = String(value ?? '');
       if (/^[=+@\t\r]/.test(text) || (/^-/.test(text) && !/^-?\d+(\.\d+)?$/.test(text))) text = `'${text}`;

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import {
   AlertCircle,
@@ -20,6 +21,7 @@ import { Spinner } from '../components/Loading.jsx';
 import { formatDateTime } from '../utils.js';
 
 export default function ExpenseAccountsManagementPage() {
+  const { t } = useTranslation();
   const { has, isAdmin } = useAuth();
   const { notify } = useToast();
   const [data, setData] = useState(null);
@@ -64,13 +66,13 @@ export default function ExpenseAccountsManagementPage() {
     setFieldErrors({});
     const type = expenseType === '__custom' ? customType.trim() : expenseType;
     if (!type) {
-      setFieldErrors({ expense_type: 'Select or enter an expense type.' });
-      setFormError('Select or enter an expense type.');
+      setFieldErrors({ expense_type: t('accounts.enterExpenseType') });
+      setFormError(t('accounts.enterExpenseType'));
       return;
     }
     if (!accountValue.trim()) {
-      setFieldErrors({ account_id: 'Enter an account code or name.' });
-      setFormError('Enter an account code or name.');
+      setFieldErrors({ account_id: t('accounts.enterAccountCodeOrName') });
+      setFormError(t('accounts.enterAccountCodeOrName'));
       return;
     }
     setSaving(true);
@@ -83,7 +85,7 @@ export default function ExpenseAccountsManagementPage() {
           allow_duplicate: allowDuplicate,
         },
       });
-      notify(`Mapped ${result.expense_type} to ${result.account_code} - ${result.account_name}.`);
+      notify(t('accounts.mappedExpenseType', { type: result.expense_type, code: result.account_code, name: result.account_name }));
       setExpenseType('');
       setCustomType('');
       setAccountValue('');
@@ -126,7 +128,7 @@ export default function ExpenseAccountsManagementPage() {
           allow_duplicate: editForm.allow_duplicate,
         },
       });
-      notify('Expense account mapping updated.');
+      notify(t('accounts.mappingUpdated'));
       setEditing(null);
       setReloadKey((k) => k + 1);
     } catch (err) {
@@ -140,7 +142,7 @@ export default function ExpenseAccountsManagementPage() {
   async function archiveRow(row) {
     try {
       await api(`/expense-mappings/${row.id}`, { method: 'DELETE' });
-      notify(`Mapping ${row.expense_type} -> ${row.account_code} archived.`);
+      notify(t('accounts.mappingArchived', { type: row.expense_type, code: row.account_code }));
       setReloadKey((k) => k + 1);
     } catch (err) {
       notify(err.message, 'error');
@@ -150,7 +152,7 @@ export default function ExpenseAccountsManagementPage() {
   async function restoreRow(row) {
     try {
       await api(`/expense-mappings/${row.id}/restore`, { method: 'POST' });
-      notify(`Mapping ${row.expense_type} -> ${row.account_code} restored.`);
+      notify(t('accounts.mappingRestored', { type: row.expense_type, code: row.account_code }));
       setReloadKey((k) => k + 1);
     } catch (err) {
       notify(err.message, 'error');
@@ -160,9 +162,9 @@ export default function ExpenseAccountsManagementPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Expense management"
-        title="Expense Accounts Management"
-        subtitle="Map each expense type to an expense-classified Chart of Accounts account."
+        eyebrow={t("accounts.expenseManagement")}
+        title={t("accounts.expenseAccountsManagement")}
+        subtitle={t("accounts.mapEachExpenseTypeToAnExpense")}
         actions={
           <div className="header-buttons">
             <label className="filter-check">
@@ -170,17 +172,14 @@ export default function ExpenseAccountsManagementPage() {
                 type="checkbox"
                 checked={includeArchived}
                 onChange={(e) => setIncludeArchived(e.target.checked)}
-              />
-              Show archived
-            </label>
+              />{t("accounts.showArchived")}{' '}</label>
             <button
               type="button"
               className="btn btn-secondary"
               onClick={() => setReloadKey((k) => k + 1)}
               disabled={loading}
             >
-              <RefreshCw size={15} className={loading ? 'spin' : ''} /> Refresh
-            </button>
+              <RefreshCw size={15} className={loading ? 'spin' : ''} />{' '}{t("accounts.refresh")}{' '}</button>
           </div>
         }
       />
@@ -196,9 +195,8 @@ export default function ExpenseAccountsManagementPage() {
           <div className="panel-head">
             <div>
               <h2>
-                <ReceiptText size={17} /> Add expense account mapping
-              </h2>
-              <p>Enter an expense account code or name; the mapping is validated against the Chart of Accounts.</p>
+                <ReceiptText size={17} />{' '}{t("accounts.addExpenseAccountMapping")}{' '}</h2>
+              <p>{t("accounts.enterAnExpenseAccountCodeOrName")}</p>
             </div>
           </div>
           {formError ? (
@@ -208,39 +206,37 @@ export default function ExpenseAccountsManagementPage() {
           ) : null}
           <form className="movement-form" onSubmit={saveMapping}>
             <label className={`field ${fieldErrors.expense_type ? 'has-error' : ''}`}>
-              <span className="field-label">
-                Expense Type <em>*</em>
+              <span className="field-label">{t("accounts.expenseType")}{' '}<em>*</em>
               </span>
               <select value={expenseType} onChange={(e) => setExpenseType(e.target.value)}>
-                <option value="">Select expense type...</option>
+                <option value="">{t("accounts.selectExpenseType")}</option>
                 {(data.expense_types || []).map((type) => (
                   <option key={type} value={type}>
                     {type}
                   </option>
                 ))}
-                <option value="__custom">Other (enter new type)...</option>
+                <option value="__custom">{t("accounts.otherEnterNewType")}</option>
               </select>
               {fieldErrors.expense_type ? <span className="field-error">{fieldErrors.expense_type}</span> : null}
             </label>
             {expenseType === '__custom' ? (
               <label className={`field ${fieldErrors.expense_type ? 'has-error' : ''}`}>
-                <span className="field-label">New expense type</span>
+                <span className="field-label">{t("accounts.newExpenseType")}</span>
                 <input
                   value={customType}
                   onChange={(e) => setCustomType(e.target.value)}
-                  placeholder="e.g. Software Subscriptions"
+                  placeholder={t("accounts.eGSoftwareSubscriptions")}
                 />
               </label>
             ) : null}
             <label className={`field movement-note ${fieldErrors.account_id ? 'has-error' : ''}`}>
-              <span className="field-label">
-                Account value (code or name) <em>*</em>
+              <span className="field-label">{t("accounts.accountValueCodeOrName")}{' '}<em>*</em>
               </span>
               <input
                 list="expense-account-options"
                 value={accountValue}
                 onChange={(e) => setAccountValue(e.target.value)}
-                placeholder="e.g. 5000 or Rent Expense"
+                placeholder={t("accounts.eG5000OrRentExpense")}
               />
               <datalist id="expense-account-options">
                 {(data.accounts || []).map((account) => (
@@ -252,18 +248,16 @@ export default function ExpenseAccountsManagementPage() {
               {fieldErrors.account_id ? <span className="field-error">{fieldErrors.account_id}</span> : null}
             </label>
             {isAdmin ? (
-              <label className="filter-check" title="Administrators may permit duplicate mappings">
+              <label className="filter-check" title={t("accounts.administratorsMayPermitDuplicateMappings")}>
                 <input
                   type="checkbox"
                   checked={allowDuplicate}
                   onChange={(e) => setAllowDuplicate(e.target.checked)}
-                />
-                Allow duplicate
-              </label>
+                />{t("accounts.allowDuplicate")}{' '}</label>
             ) : null}
             <button type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-              {saving ? 'Saving...' : 'Save'}
+              {saving ? t('accounts.saving') : t('accounts.save')}
             </button>
           </form>
         </section>
@@ -272,26 +266,26 @@ export default function ExpenseAccountsManagementPage() {
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>Saved expense mappings</h2>
-            <p>Expense types with their mapped Chart of Accounts account codes.</p>
+            <h2>{t("accounts.savedExpenseMappings")}</h2>
+            <p>{t("accounts.expenseTypesWithTheirMappedChartOf")}</p>
           </div>
-          <Badge tone="blue">{data?.total ?? 0} mapping(s)</Badge>
+          <Badge tone="blue">{data?.total ?? 0}{' '}{t("accounts.mappingS")}</Badge>
         </div>
         {loading && !data ? (
-          <Spinner label="Loading expense account mappings..." />
+          <Spinner label={t("accounts.loadingExpenseAccountMappings")} />
         ) : !data?.rows?.length ? (
-          <p className="panel-empty">No expense account mappings have been saved yet.</p>
+          <p className="panel-empty">{t("accounts.noExpenseAccountMappingsHaveBeenSaved")}</p>
         ) : (
           <div className="table-scroll">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Expense Type</th>
-                  <th>Account Code</th>
-                  <th>Account Name</th>
-                  <th>Status</th>
-                  <th>Created</th>
-                  <th className="num">Actions</th>
+                  <th>{t("accounts.expenseType")}</th>
+                  <th>{t("accounts.accountCode")}</th>
+                  <th>{t("accounts.accountName")}</th>
+                  <th>{t("accounts.status")}</th>
+                  <th>{t("accounts.created")}</th>
+                  <th className="num">{t("accounts.actions")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -301,23 +295,23 @@ export default function ExpenseAccountsManagementPage() {
                       <strong>{row.expense_type}</strong>
                       {row.duplicate ? (
                         <div>
-                          <Badge tone="amber">Duplicate allowed by admin</Badge>
+                          <Badge tone="amber">{t("accounts.duplicateAllowedByAdmin")}</Badge>
                         </div>
                       ) : null}
                     </td>
                     <td className="mono">{row.account_code || '-'}</td>
                     <td>{row.account_name}</td>
                     <td>
-                      <Badge tone={row.active ? 'green' : 'gray'}>{row.active ? 'Active' : 'Archived'}</Badge>
+                      <Badge tone={row.active ? 'green' : 'gray'}>{row.active ? t('accounts.active') : t('accounts.archived')}</Badge>
                       {row.account_active ? null : (
                         <div>
-                          <Badge tone="red">Account archived</Badge>
+                          <Badge tone="red">{t("accounts.accountArchived")}</Badge>
                         </div>
                       )}
                     </td>
                     <td>
                       {formatDateTime(row.created_at)}
-                      <div className="muted small">{row.created_by_name || 'system'}</div>
+                      <div className="muted small">{row.created_by_name || t('common.system')}</div>
                     </td>
                     <td className="num">
                       {canWrite ? (
@@ -326,16 +320,15 @@ export default function ExpenseAccountsManagementPage() {
                             type="button"
                             className="btn btn-secondary btn-sm"
                             onClick={() => openEdit(row)}
-                            title="Edit mapping"
+                            title={t("accounts.editMapping")}
                           >
-                            <Edit3 size={14} /> Edit
-                          </button>
+                            <Edit3 size={14} />{' '}{t("accounts.edit")}{' '}</button>
                           {row.active ? (
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
                               onClick={() => archiveRow(row)}
-                              title="Archive mapping"
+                              title={t("accounts.archiveMapping")}
                             >
                               <Archive size={14} />
                             </button>
@@ -344,7 +337,7 @@ export default function ExpenseAccountsManagementPage() {
                               type="button"
                               className="btn btn-secondary btn-sm"
                               onClick={() => restoreRow(row)}
-                              title="Restore mapping"
+                              title={t("accounts.restoreMapping")}
                             >
                               <RotateCcw size={14} />
                             </button>
@@ -362,17 +355,14 @@ export default function ExpenseAccountsManagementPage() {
 
       {editing ? (
         <Modal
-          title={`Edit mapping - ${editing.expense_type}`}
-          subtitle="Changes are validated against the Chart of Accounts."
+          title={t('accounts.editMappingTitle', { type: editing.expense_type })}
+          subtitle={t("accounts.changesAreValidatedAgainstTheChartOf")}
           onClose={() => setEditing(null)}
           footer={
             <>
-              <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>
-                Cancel
-              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>{t("accounts.cancel")}{' '}</button>
               <button type="submit" form="edit-mapping-form" className="btn btn-primary" disabled={editBusy}>
-                {editBusy ? <Loader2 size={15} className="spin" /> : <Plus size={15} />} Save changes
-              </button>
+                {editBusy ? <Loader2 size={15} className="spin" /> : <Plus size={15} />}{' '}{t("accounts.saveChanges")}{' '}</button>
             </>
           }
         >
@@ -383,7 +373,7 @@ export default function ExpenseAccountsManagementPage() {
           ) : null}
           <form id="edit-mapping-form" onSubmit={saveEdit}>
             <label className={`field ${editFields.expense_type ? 'has-error' : ''}`}>
-              <span className="field-label">Expense type</span>
+              <span className="field-label">{t("accounts.expenseType2")}</span>
               <input
                 value={editForm.expense_type}
                 onChange={(e) => setEditForm({ ...editForm, expense_type: e.target.value })}
@@ -391,7 +381,7 @@ export default function ExpenseAccountsManagementPage() {
               {editFields.expense_type ? <span className="field-error">{editFields.expense_type}</span> : null}
             </label>
             <label className={`field ${editFields.account_id ? 'has-error' : ''}`}>
-              <span className="field-label">Expense account</span>
+              <span className="field-label">{t("accounts.expenseAccount")}</span>
               <select
                 value={editForm.account_id}
                 onChange={(e) => setEditForm({ ...editForm, account_id: e.target.value })}
@@ -415,18 +405,14 @@ export default function ExpenseAccountsManagementPage() {
                 type="checkbox"
                 checked={editForm.active}
                 onChange={(e) => setEditForm({ ...editForm, active: e.target.checked })}
-              />
-              Active
-            </label>
+              />{t("accounts.active")}{' '}</label>
             {isAdmin ? (
               <label className="filter-check">
                 <input
                   type="checkbox"
                   checked={editForm.allow_duplicate}
                   onChange={(e) => setEditForm({ ...editForm, allow_duplicate: e.target.checked })}
-                />
-                Allow duplicate mapping
-              </label>
+                />{t("accounts.allowDuplicateMapping")}{' '}</label>
             ) : null}
           </form>
         </Modal>

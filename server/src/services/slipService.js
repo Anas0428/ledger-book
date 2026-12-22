@@ -5,6 +5,16 @@ import { forbidden, notFound } from '../core/errors.js';
 import { hasPermission } from '../core/permissions.js';
 import { fromMinor } from '../core/money.js';
 import { tradeBalances } from './balanceService.js';
+import {
+  t as tr,
+  registerPdfFonts,
+  pdfFont,
+  formatLocale,
+  isRtl,
+  flipAlign,
+  normalizeLanguage,
+  statusBadge,
+} from '../i18n/index.js';
 
 export const SLIP_TEMPLATE_VERSION = 3;
 
@@ -173,7 +183,18 @@ function formatDate(value) {
   return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : text;
 }
 
-export async function renderSlipPdf({ docType, transaction, party, lines, slipNo, companyInfo, balances }) {
+export async function renderSlipPdf({
+  docType,
+  transaction,
+  party,
+  lines,
+  slipNo,
+  companyInfo,
+  balances,
+  lang = 'en',
+}) {
+  const language = normalizeLanguage(lang);
+  const rtl = isRtl(language);
   const config = docConfig(docType);
   const { company, logo } = companyInfo || (await loadCompany());
   const currency = company?.currency || 'PKR';
@@ -182,6 +203,7 @@ export async function renderSlipPdf({ docType, transaction, party, lines, slipNo
   const resolvedBalances =
     balances ||
     (await tradeBalances(docType, transaction, party?.id));
+  const font = (bold) => pdfFont(language, bold);
 
   const PAGE_WIDTH = 595.28;
   const MARGIN = 36;
@@ -189,18 +211,37 @@ export async function renderSlipPdf({ docType, transaction, party, lines, slipNo
   const startX = MARGIN;
   const rightX = 360;
   const rightWidth = PAGE_WIDTH - MARGIN - rightX;
+  const leftBlockWidth = rightX - 12 - startX;
+  const companyX = rtl ? PAGE_WIDTH - MARGIN - leftBlockWidth : startX;
+  const companyWidth = leftBlockWidth;
+  const docX = rtl ? startX : rightX;
+  const docWidth = rightWidth;
+  const companyAlign = rtl ? 'right' : 'left';
+  const docAlign = rtl ? 'left' : 'right';
+  const partyX = rtl ? startX + pageWidth / 2 + 10 : startX;
+  const partyWidth = pageWidth / 2 - 10;
+  const partyAlign = rtl ? 'right' : 'left';
+  const detailsX = rtl ? startX : startX + pageWidth / 2;
+  const detailsWidth = pageWidth / 2;
+  const detailsAlign = rtl ? 'left' : 'right';
+  const slipTitle = tr(language, docType === 'purchase' ? 'purchaseTitle' : 'saleTitle');
+  const partyLabel = tr(language, docType === 'purchase' ? 'supplierLabel' : 'billTo');
+  const rateLabel = tr(language, docType === 'purchase' ? 'unitCost' : 'unitPrice');
 
-  const columns = [
-    { key: 'idx', label: '#', width: 22, align: 'left' },
-    { key: 'description', label: 'Description', width: 0, align: 'left' },
-    { key: 'qty', label: 'Qty', width: 46, align: 'right' },
-    { key: 'unit', label: 'Unit', width: 38, align: 'left' },
-    { key: 'rate', label: config.rateLabel, width: 66, align: 'right' },
-    { key: 'discount', label: 'Discount', width: 56, align: 'right' },
-    { key: 'amount', label: 'Line Total', width: 74, align: 'right' },
+  const baseColumns = [
+    { key: 'idx', labelKey: '#', literalLabel: '#', width: 22, align: 'left' },
+    { key: 'description', labelKey: 'description', width: 0, align: 'left' },
+    { key: 'qty', labelKey: 'qty', width: 46, align: 'right' },
+    { key: 'unit', labelKey: 'unit', width: 38, align: 'left' },
+    { key: 'rate', label: rateLabel, width: 66, align: 'right' },
+    { key: 'discount', labelKey: 'discount', width: 56, align: 'right' },
+    { key: 'amount', labelKey: 'lineTotal', width: 74, align: 'right' },
   ];
-  const fixedWidth = columns.reduce((sum, col) => sum + col.width, 0);
-  columns[1].width = Math.max(120, pageWidth - fixedWidth);
+  const fixedWidth = baseColumns.reduce((sum, col) => sum + col.width, 0);
+  baseColumns[1].width = Math.max(120, pageWidth - fixedWidth);
+  const columns = rtl
+    ? [...baseColumns].reverse().map((col) => ({ ...col, align: flipAlign(col.align) }))
+    : baseColumns;
   const totalWidth = columns.reduce((sum, col) => sum + col.width, 0);
   const columnX = [];
   let cursorX = startX;
@@ -208,55 +249,59 @@ export async function renderSlipPdf({ docType, transaction, party, lines, slipNo
     columnX.push(cursorX);
     cursorX += column.width;
   }
+  const columnLabel = (column) =>
+    column.literalLabel || column.label || tr(language, column.labelKey);
 
   function drawSlip(doc, { finalPass, pageHeight }) {
+    registerPdfFonts(doc);
     let y = MARGIN;
     let leftEnd = y;
     if (logo?.data) {
       try {
-        doc.image(logo.data, startX, y, { fit: [46, 46] });
+        doc.image(logo.data, rtl ? PAGE_WIDTH - MARGIN - 46 : startX, y, { fit: [46, 46] });
       } catch {
         /* ignore unreadable logo */
       }
     }
-    const headerTextX = logo?.data ? startX + 56 : startX;
-    const headerTextWidth = Math.max(120, rightX - 12 - headerTextX);
-    doc.font('Helvetica-Bold').fontSize(18).fillColor('#111827');
-    doc.text(company?.name || 'GTEX', headerTextX, y, { width: headerTextWidth });
+    const headerTextX = rtl ? companyX : logo?.data ? startX + 56 : startX;
+    const headerTextWidth = Math.max(120, companyWidth - (logo?.data ? 56 : 0));
+    doc.font(font(true)).fontSize(18).fillColor('#111827');
+    doc.text(company?.name || 'GTEX', headerTextX, y, { width: headerTextWidth, align: companyAlign });
     leftEnd = Math.max(leftEnd, doc.y);
-    doc.font('Helvetica').fontSize(8.5).fillColor('#374151');
+    doc.font(font(false)).fontSize(8.5).fillColor('#374151');
     const companyLines = [
       company?.legal_name,
       company?.address,
       [company?.city, company?.country].filter(Boolean).join(', '),
-      company?.phone ? `Phone: ${company.phone}` : null,
-      company?.email ? `Email: ${company.email}` : null,
-      company?.ntn ? `NTN: ${company.ntn}` : null,
+      company?.phone ? `${tr(language, 'phone')}: ${company.phone}` : null,
+      company?.email ? `${tr(language, 'email')}: ${company.email}` : null,
+      company?.ntn ? `${tr(language, 'ntn')}: ${company.ntn}` : null,
     ].filter((line) => line && String(line).trim());
     for (const line of companyLines) {
-      doc.text(String(line), headerTextX, doc.y, { width: headerTextWidth });
+      doc.text(String(line), headerTextX, doc.y, { width: headerTextWidth, align: companyAlign });
       leftEnd = doc.y;
     }
 
-    doc.font('Helvetica-Bold').fontSize(17).fillColor('#1f2937');
-    doc.text(config.title, rightX, MARGIN, { width: rightWidth, align: 'right' });
+    doc.font(font(true)).fontSize(17).fillColor('#1f2937');
+    doc.text(slipTitle, docX, MARGIN, { width: docWidth, align: docAlign });
     let rightEnd = doc.y + 2;
-    doc.font('Helvetica').fontSize(9).fillColor('#374151');
+    doc.font(font(false)).fontSize(9).fillColor('#374151');
     const rightLines = [
-      `Slip No: ${resolvedSlipNo}`,
-      `Transaction No: ${transaction.number}`,
-      `Date: ${formatDate(transaction.document_date)}`,
-      `Status: ${String(transaction.status || 'finalized').toUpperCase()}`,
+      `${tr(language, 'slipNo')}: ${resolvedSlipNo}`,
+      `${tr(language, 'transactionNo')}: ${transaction.number}`,
+      `${tr(language, 'date')}: ${formatDate(transaction.document_date)}`,
+      `${tr(language, 'status')}: ${statusBadge(language, transaction.status || 'finalized')}`,
     ];
     for (const line of rightLines) {
-      doc.text(line, rightX, rightEnd, { width: rightWidth, align: 'right' });
+      doc.text(line, docX, rightEnd, { width: docWidth, align: docAlign });
       rightEnd = doc.y;
     }
     if (transaction.status === 'cancelled') {
+      const bannerX = rtl ? docX : docX + docWidth - 128;
       doc.save();
-      doc.rect(rightX + rightWidth - 128, rightEnd + 8, 128, 26).fillAndStroke('#fee2e2', '#dc2626');
-      doc.font('Helvetica-Bold').fontSize(12).fillColor('#b91c1c');
-      doc.text('CANCELLED', rightX + rightWidth - 128, rightEnd + 15, {
+      doc.rect(bannerX, rightEnd + 8, 128, 26).fillAndStroke('#fee2e2', '#dc2626');
+      doc.font(font(true)).fontSize(12).fillColor('#b91c1c');
+      doc.text(tr(language, 'cancelledBanner'), bannerX, rightEnd + 15, {
         width: 128,
         align: 'center',
       });
@@ -269,45 +314,45 @@ export async function renderSlipPdf({ docType, transaction, party, lines, slipNo
     y += 12;
 
     // Party and document details
-    doc.font('Helvetica-Bold').fontSize(8).fillColor('#6b7280');
-    doc.text(config.partyLabel.toUpperCase(), startX, y, { width: pageWidth / 2 });
+    doc.font(font(true)).fontSize(8).fillColor('#6b7280');
+    doc.text(partyLabel.toUpperCase(), partyX, y, { width: partyWidth, align: partyAlign });
     let py = doc.y + 2;
-    doc.font('Helvetica-Bold').fontSize(10).fillColor('#111827');
-    doc.text(partyName(party) || '—', startX, py, { width: pageWidth / 2 - 10 });
+    doc.font(font(true)).fontSize(10).fillColor('#111827');
+    doc.text(partyName(party) || '-', partyX, py, { width: partyWidth, align: partyAlign });
     py = doc.y + 1;
-    doc.font('Helvetica').fontSize(8.5).fillColor('#374151');
+    doc.font(font(false)).fontSize(8.5).fillColor('#374151');
     const partyLines = [
-      party?.mobile ? `Mobile: ${party.mobile}` : null,
-      party?.email ? `Email: ${party.email}` : null,
-      party?.address ? `Address: ${party.address}` : null,
-      party?.manual_code ? `Code: ${party.manual_code}` : null,
-      party?.ntn ? `NTN: ${party.ntn}` : null,
-      party?.cnic ? `CNIC: ${party.cnic}` : null,
-      party?.bank_name ? `Bank: ${party.bank_name}` : null,
-      party?.bank_account_number ? `Account: ${party.bank_account_number}` : null,
+      party?.mobile ? `${tr(language, 'mobile')}: ${party.mobile}` : null,
+      party?.email ? `${tr(language, 'email')}: ${party.email}` : null,
+      party?.address ? `${tr(language, 'address')}: ${party.address}` : null,
+      party?.manual_code ? `${tr(language, 'code')}: ${party.manual_code}` : null,
+      party?.ntn ? `${tr(language, 'ntn')}: ${party.ntn}` : null,
+      party?.cnic ? `${tr(language, 'cnic')}: ${party.cnic}` : null,
+      party?.bank_name ? `${tr(language, 'bank')}: ${party.bank_name}` : null,
+      party?.bank_account_number ? `${tr(language, 'account')}: ${party.bank_account_number}` : null,
     ].filter(Boolean);
     for (const line of partyLines) {
-      doc.text(String(line), startX, py, { width: pageWidth / 2 - 10 });
+      doc.text(String(line), partyX, py, { width: partyWidth, align: partyAlign });
       py = doc.y;
     }
     let partyEnd = py;
 
-    doc.font('Helvetica-Bold').fontSize(8).fillColor('#6b7280');
-    doc.text('DOCUMENT DETAILS', startX + pageWidth / 2, y, { width: pageWidth / 2, align: 'right' });
-    doc.font('Helvetica').fontSize(8.5).fillColor('#374151');
+    doc.font(font(true)).fontSize(8).fillColor('#6b7280');
+    doc.text(tr(language, 'documentDetails'), detailsX, y, { width: detailsWidth, align: detailsAlign });
+    doc.font(font(false)).fontSize(8.5).fillColor('#374151');
     doc.text(
-      `Generated: ${new Date(generatedAt).toLocaleString('en-PK')}`,
-      startX + pageWidth / 2,
+      `${tr(language, 'generatedLabel')}: ${new Date(generatedAt).toLocaleString(formatLocale(language))}`,
+      detailsX,
       y + 13,
-      { width: pageWidth / 2, align: 'right' },
+      { width: detailsWidth, align: detailsAlign },
     );
-    doc.text(`Currency: ${currency}`, startX + pageWidth / 2, doc.y + 1, {
-      width: pageWidth / 2,
-      align: 'right',
+    doc.text(`${tr(language, 'currency')}: ${currency}`, detailsX, doc.y + 1, {
+      width: detailsWidth,
+      align: detailsAlign,
     });
-    doc.text(`Template: v${SLIP_TEMPLATE_VERSION}`, startX + pageWidth / 2, doc.y + 1, {
-      width: pageWidth / 2,
-      align: 'right',
+    doc.text(`${tr(language, 'template')}: v${SLIP_TEMPLATE_VERSION}`, detailsX, doc.y + 1, {
+      width: detailsWidth,
+      align: detailsAlign,
     });
     partyEnd = Math.max(partyEnd, doc.y);
     y = partyEnd + 14;
@@ -315,9 +360,9 @@ export async function renderSlipPdf({ docType, transaction, party, lines, slipNo
     // Items table
     const drawTableHeader = (headerY) => {
       doc.rect(startX, headerY, totalWidth, 20).fill('#1f2937');
-      doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
+      doc.font(font(true)).fontSize(8).fillColor('#ffffff');
       columns.forEach((column, index) => {
-        doc.text(column.label, columnX[index] + 4, headerY + 6, {
+        doc.text(columnLabel(column), columnX[index] + 4, headerY + 6, {
           width: column.width - 8,
           align: column.align,
           lineBreak: false,
@@ -339,7 +384,7 @@ export async function renderSlipPdf({ docType, transaction, party, lines, slipNo
         discount: formatNumber(line.discount),
         amount: formatNumber(line.line_total),
       };
-      doc.font('Helvetica').fontSize(8);
+      doc.font(font(false)).fontSize(8);
       const heights = columns.map((column) =>
         doc.heightOfString(values[column.key], { width: column.width - 8 }),
       );
@@ -347,7 +392,7 @@ export async function renderSlipPdf({ docType, transaction, party, lines, slipNo
       if (index % 2 === 0) doc.rect(startX, y, totalWidth, rowHeight).fill('#f3f4f6');
       doc.fillColor('#111827');
       columns.forEach((column, colIndex) => {
-        doc.font('Helvetica').fontSize(8);
+        doc.font(font(false)).fontSize(8);
         doc.fillColor('#111827');
         doc.text(values[column.key], columnX[colIndex] + 4, y + 4, {
           width: column.width - 8,
@@ -359,88 +404,98 @@ export async function renderSlipPdf({ docType, transaction, party, lines, slipNo
     });
 
     if (!lines.length) {
-      doc.fillColor('#6b7280').fontSize(9).text('No line items.', startX + 4, y + 8);
+      doc.fillColor('#6b7280').font(font(false)).fontSize(9).text(tr(language, 'noLineItems'), startX + 4, y + 8, { width: totalWidth, align: rtl ? 'right' : 'left' });
       y += 24;
     }
 
     y += 10;
     const totalsRows = [
-      ['Subtotal', transaction.subtotal],
-      ['Discount', transaction.discount_total],
-      ['Tax', transaction.tax_total],
-      ['Additional charges', transaction.additional_charges],
+      ['subtotal', transaction.subtotal],
+      ['discount', transaction.discount_total],
+      ['tax', transaction.tax_total],
+      ['additionalCharges', transaction.additional_charges],
     ];
     const totalsBoxWidth = 235;
-    const totalsX = PAGE_WIDTH - MARGIN - totalsBoxWidth;
+    const totalsX = rtl ? MARGIN : PAGE_WIDTH - MARGIN - totalsBoxWidth;
     const totalsStartY = y;
-    doc.font('Helvetica').fontSize(9).fillColor('#374151');
-    totalsRows.forEach(([label, value]) => {
-      doc.text(label, totalsX, y, { width: 120 });
-      doc.text(formatAmount(value, currency), totalsX + 105, y, { width: totalsBoxWidth - 105, align: 'right' });
+    const labelWidth = 120;
+    const valueWidth = totalsBoxWidth - 105;
+    const totalsLabelX = rtl ? totalsX + totalsBoxWidth - labelWidth : totalsX;
+    const totalsValueX = rtl ? totalsX : totalsX + 105;
+    const totalsLabelAlign = rtl ? 'right' : 'left';
+    const totalsValueAlign = rtl ? 'left' : 'right';
+    doc.font(font(false)).fontSize(9).fillColor('#374151');
+    totalsRows.forEach(([key, value]) => {
+      doc.text(tr(language, key), totalsLabelX, y, { width: labelWidth, align: totalsLabelAlign });
+      doc.text(formatAmount(value, currency), totalsValueX, y, { width: valueWidth, align: totalsValueAlign });
       y += 15;
     });
     y += 2;
     doc.moveTo(totalsX, y).lineTo(totalsX + totalsBoxWidth, y).lineWidth(0.8).strokeColor('#9ca3af').stroke();
     y += 6;
-    doc.font('Helvetica-Bold').fontSize(11).fillColor('#111827');
-    doc.text('Total', totalsX, y, { width: 100 });
-    doc.text(formatAmount(transaction.total, currency), totalsX + 90, y, {
-      width: totalsBoxWidth - 90,
-      align: 'right',
+    doc.font(font(true)).fontSize(11).fillColor('#111827');
+    doc.text(tr(language, 'total'), totalsLabelX, y, { width: labelWidth, align: totalsLabelAlign });
+    doc.text(formatAmount(transaction.total, currency), totalsValueX, y, {
+      width: valueWidth,
+      align: totalsValueAlign,
     });
     y += 22;
 
     // Previous / current / final balance summary.
     const balanceRows = [
-      ['Previous Balance', resolvedBalances.previous_balance],
-      ['Current Bill', resolvedBalances.current_bill],
-      ['Final Balance', resolvedBalances.final_balance],
+      ['previousBalance', resolvedBalances.previous_balance],
+      ['currentBill', resolvedBalances.current_bill],
+      ['finalBalance', resolvedBalances.final_balance],
     ];
-    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#374151');
-    doc.text('CUSTOMER BALANCE', totalsX, y, { width: totalsBoxWidth });
+    doc.font(font(true)).fontSize(8.5).fillColor('#374151');
+    doc.text(tr(language, 'customerBalance'), rtl ? totalsX + totalsBoxWidth - 160 : totalsX, y, {
+      width: rtl ? 160 : totalsBoxWidth,
+      align: totalsLabelAlign,
+    });
     y += 13;
-    balanceRows.forEach(([label, value], index) => {
+    balanceRows.forEach(([key, value], index) => {
       const isFinal = index === balanceRows.length - 1;
-      doc.font(isFinal ? 'Helvetica-Bold' : 'Helvetica')
-        .fontSize(isFinal ? 10 : 9)
-        .fillColor(isFinal ? '#111827' : '#374151');
-      doc.text(label, totalsX, y, { width: 120 });
-      doc.text(formatMajorAmount(value, currency), totalsX + 105, y, {
-        width: totalsBoxWidth - 105,
-        align: 'right',
+      doc.font(font(isFinal)).fontSize(isFinal ? 10 : 9).fillColor(isFinal ? '#111827' : '#374151');
+      doc.text(tr(language, key), totalsLabelX, y, { width: labelWidth, align: totalsLabelAlign });
+      doc.text(formatMajorAmount(value, currency), totalsValueX, y, {
+        width: valueWidth,
+        align: totalsValueAlign,
       });
       y += isFinal ? 18 : 15;
     });
 
     if (transaction.notes || transaction.cancel_reason) {
       y = Math.max(y, totalsStartY) + 4;
-      doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#374151');
-      doc.text('Notes', startX, y, { width: pageWidth });
+      doc.font(font(true)).fontSize(8.5).fillColor('#374151');
+      doc.text(tr(language, 'notes'), startX, y, { width: pageWidth, align: rtl ? 'right' : 'left' });
       y = doc.y + 2;
-      doc.font('Helvetica').fontSize(8.5).fillColor('#4b5563');
-      doc.text(transaction.notes || '', startX, y, { width: pageWidth });
+      doc.font(font(false)).fontSize(8.5).fillColor('#4b5563');
+      doc.text(transaction.notes || '', startX, y, { width: pageWidth, align: rtl ? 'right' : 'left' });
       y = doc.y + 4;
       if (transaction.cancel_reason) {
-        doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#b91c1c');
-        doc.text('Cancellation reason', startX, y, { width: pageWidth });
-        doc.font('Helvetica').fontSize(8.5).fillColor('#7f1d1d');
-        doc.text(transaction.cancel_reason, startX, doc.y + 1, { width: pageWidth });
+        doc.font(font(true)).fontSize(8.5).fillColor('#b91c1c');
+        doc.text(tr(language, 'cancellationReason'), startX, y, { width: pageWidth, align: rtl ? 'right' : 'left' });
+        doc.font(font(false)).fontSize(8.5).fillColor('#7f1d1d');
+        doc.text(transaction.cancel_reason, startX, doc.y + 1, { width: pageWidth, align: rtl ? 'right' : 'left' });
         y = doc.y;
       }
     }
 
     if (finalPass) {
       const footerY = pageHeight - 24;
-      doc.font('Helvetica').fontSize(7).fillColor('#6b7280');
+      doc.font(font(false)).fontSize(7).fillColor('#6b7280');
       doc.text(
-        `Generated by GTEX · ${new Date(generatedAt).toISOString()} · ${config.title}`,
+        tr(language, 'footer', {
+          date: new Date(generatedAt).toISOString(),
+          title: slipTitle,
+        }),
         startX,
         footerY,
-        { width: pageWidth - 70, lineBreak: false },
+        { width: pageWidth - 70, lineBreak: false, align: rtl ? 'right' : 'left' },
       );
-      doc.text('Page 1 of 1', PAGE_WIDTH - MARGIN - 70, footerY, {
+      doc.text(tr(language, 'pageOf', { page: 1, total: 1 }), rtl ? MARGIN : PAGE_WIDTH - MARGIN - 70, footerY, {
         width: 70,
-        align: 'right',
+        align: rtl ? 'left' : 'right',
         lineBreak: false,
       });
     }
@@ -454,6 +509,7 @@ export async function renderSlipPdf({ docType, transaction, party, lines, slipNo
     margin: 0,
     autoFirstPage: true,
   });
+  registerPdfFonts(scratch);
   const measuredEnd = drawSlip(scratch, { finalPass: false, pageHeight: 14000 });
   scratch.end();
   const pageHeight = Math.min(14300, Math.max(240, Math.ceil(measuredEnd + 48)));
@@ -463,12 +519,13 @@ export async function renderSlipPdf({ docType, transaction, party, lines, slipNo
       size: [PAGE_WIDTH, pageHeight],
       margin: 0,
       info: {
-        Title: `${config.title} ${resolvedSlipNo}`,
+        Title: `${slipTitle} ${resolvedSlipNo}`,
         Author: company?.name || 'GTEX',
-        Subject: config.title,
+        Subject: slipTitle,
         Creator: 'GTEX',
       },
     });
+    registerPdfFonts(doc);
     const chunks = [];
     doc.on('data', (chunk) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -482,7 +539,7 @@ export async function renderSlipPdf({ docType, transaction, party, lines, slipNo
   });
 }
 
-export async function saveSlip(docType, transactionId, user, { regenerate = false, reason = null } = {}) {
+export async function saveSlip(docType, transactionId, user, { regenerate = false, reason = null, lang = 'en' } = {}) {
   assertSlipGenerate(user);
   const config = docConfig(docType);
   const db = getDb();
@@ -505,6 +562,7 @@ export async function saveSlip(docType, transactionId, user, { regenerate = fals
     lines,
     slipNo,
     companyInfo,
+    lang,
   });
   const at = nowIso();
   const slipStatus = transaction.status === 'cancelled' ? 'cancelled' : 'active';
@@ -634,7 +692,7 @@ function configCheck(docType) {
   docConfig(docType);
 }
 
-export async function getSlipPdf(docType, transactionId, user, { recordExport = true, method = 'download' } = {}) {
+export async function getSlipPdf(docType, transactionId, user, { recordExport = true, method = 'download', lang = 'en' } = {}) {
   assertSlipExport(user);
   configCheck(docType);
   const db = getDb();
@@ -649,6 +707,7 @@ export async function getSlipPdf(docType, transactionId, user, { recordExport = 
       await saveSlip(docType, transactionId, user, {
         regenerate: true,
         reason: `Slip template upgraded to v${SLIP_TEMPLATE_VERSION}`,
+        lang,
       });
       row = await db
         .prepare('SELECT * FROM slips WHERE doc_type = ? AND transaction_id = ?')
@@ -663,6 +722,7 @@ export async function getSlipPdf(docType, transactionId, user, { recordExport = 
         lines,
         slipNo: row.slip_no,
         companyInfo,
+        lang,
       });
       row = { ...row, pdf_data: buffer, size_bytes: buffer.length };
     }
@@ -697,7 +757,7 @@ export async function getSlipPdf(docType, transactionId, user, { recordExport = 
   };
 }
 
-export async function previewSlipPdf(docType, transactionId, user) {
+export async function previewSlipPdf(docType, transactionId, user, lang = 'en') {
   assertSlipRead(user);
   configCheck(docType);
   const { transaction, party, lines } = await loadTradeDocument(docType, transactionId);
@@ -706,7 +766,7 @@ export async function previewSlipPdf(docType, transactionId, user) {
     .prepare('SELECT slip_no FROM slips WHERE doc_type = ? AND transaction_id = ?')
     .get(docType, transaction.id);
   const slipNo = existing?.slip_no || slipNumberFor(docType, transaction.id);
-  const buffer = await renderSlipPdf({ docType, transaction, party, lines, slipNo, companyInfo });
+  const buffer = await renderSlipPdf({ docType, transaction, party, lines, slipNo, companyInfo, lang });
   return { buffer, filename: slipFilename(docType, slipNo), slipNo };
 }
 

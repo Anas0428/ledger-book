@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useId, useRef, useState } from 'react';
 import { ImagePlus, Trash2, Loader2 } from 'lucide-react';
 import { apiForm, fileUrl } from '../api.js';
@@ -20,7 +21,8 @@ async function prepareImage(file) {
   }
 }
 
-export default function ImageUpload({ value, onChange, disabled = false, label = 'Upload image' }) {
+export default function ImageUpload({ value, onChange, disabled = false, label }) {
+  const { t } = useTranslation();
   const inputId = useId();
   const inputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
@@ -29,25 +31,25 @@ export default function ImageUpload({ value, onChange, disabled = false, label =
   async function upload(selected) {
     if (!selected) return;
     if (!selected.type.startsWith('image/')) {
-      notify('Select an image file.', 'error');
+      notify(t('common.selectImageFile'), 'error');
       return;
     }
     if (selected.size > 5 * 1024 * 1024) {
-      notify('The image is larger than the 5 MB limit.', 'error');
+      notify(t('common.imageLargerThanLimit'), 'error');
       return;
     }
     setUploading(true);
     try {
       const file = await prepareImage(selected);
       if (file.size > 5 * 1024 * 1024) {
-        notify('The optimized image is larger than the 5 MB limit.', 'error');
+        notify(t('common.optimizedImageLargerThanLimit'), 'error');
         return;
       }
       const form = new FormData();
       form.append('file', file);
       const result = await apiForm('/upload', form);
       onChange(result.path);
-      notify('Image uploaded.');
+      notify(t('common.imageUploaded'));
     } catch (error) {
       notify(error.message, 'error');
     } finally {
@@ -60,11 +62,11 @@ export default function ImageUpload({ value, onChange, disabled = false, label =
     <div className="image-upload">
       <div className="image-preview">
         {value ? (
-          <img src={fileUrl(value)} alt="Selected attachment" decoding="async" />
+          <img src={fileUrl(value)} alt={t("common.selectedAttachment")} decoding="async" />
         ) : (
           <div className="image-placeholder">
             <ImagePlus size={22} aria-hidden="true" />
-            <span>No image</span>
+            <span>{t("common.noImage")}</span>
           </div>
         )}
       </div>
@@ -80,14 +82,13 @@ export default function ImageUpload({ value, onChange, disabled = false, label =
         />
         <label htmlFor={inputId} className={`btn btn-secondary btn-sm ${disabled || uploading ? 'disabled' : ''}`}>
           {uploading ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <ImagePlus size={15} aria-hidden="true" />}
-          {uploading ? 'Uploading…' : value ? 'Replace image' : label}
+          {uploading ? t('common.uploading') : value ? t('common.replaceImage') : (label || t('common.uploadImage'))}
         </label>
         {value ? (
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange(null)} disabled={disabled || uploading}>
-            <Trash2 size={15} aria-hidden="true" /> Remove
-          </button>
+            <Trash2 size={15} aria-hidden="true" />{' '}{t("common.remove")}{' '}</button>
         ) : null}
-        <p className="hint">PNG, JPEG, WEBP, GIF or ICO — max 5 MB. Photos are optimized to WebP before upload.</p>
+        <p className="hint">{t("common.pngJpegWebpGifOrIcoMax")}</p>
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -39,142 +40,144 @@ import { useSlowApi } from '../hooks/useSlowApi.js';
 import { useMobileTableLabels } from '../hooks/useMobileTableLabels.js';
 import { PageSkeleton } from './Loading.jsx';
 import { IconSwap } from './IconSwap.jsx';
+import LanguageSwitcher from './LanguageSwitcher.jsx';
 
 const NAV_MAIN = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/customers', label: 'Customers', icon: Users },
-  { to: '/suppliers', label: 'Suppliers', icon: Truck },
-  { to: '/employees', label: 'Employees', icon: IdCard },
-  { to: '/items', label: 'Items', icon: Package },
-  { to: '/stock-audits', label: 'Stock audits', icon: ClipboardCheck },
-  { to: '/reports', label: 'Reports', icon: BarChart3 },
+  { to: '/', labelKey: 'layout.navDashboard', icon: LayoutDashboard, end: true },
+  { to: '/customers', labelKey: 'layout.navCustomers', icon: Users },
+  { to: '/suppliers', labelKey: 'layout.navSuppliers', icon: Truck },
+  { to: '/employees', labelKey: 'layout.navEmployees', icon: IdCard },
+  { to: '/items', labelKey: 'layout.navItems', icon: Package },
+  { to: '/stock-audits', labelKey: 'layout.navStockAudits', icon: ClipboardCheck },
+  { to: '/reports', labelKey: 'layout.navReports', icon: BarChart3 },
 ];
 
 const NAV_FINANCE = [
-  { to: '/sales', label: 'Sales slips', icon: FileText, permission: 'sales.read' },
-  { to: '/purchases', label: 'Purchase slips', icon: FileText, permission: 'purchases.read' },
-  { to: '/general-ledger', label: 'General ledger', icon: BookOpen, permission: 'ledger.read' },
-  { to: '/accounts', label: 'Chart of accounts', icon: Landmark, permission: 'accounts.read' },
-  { to: '/expense-accounts', label: 'Expense accounts', icon: ReceiptText, permission: 'accounts.read' },
-  { to: '/search-rate', label: 'Search rate', icon: Search },
+  { to: '/sales', labelKey: 'layout.navSalesSlips', icon: FileText, permission: 'sales.read' },
+  { to: '/purchases', labelKey: 'layout.navPurchaseSlips', icon: FileText, permission: 'purchases.read' },
+  { to: '/general-ledger', labelKey: 'layout.navGeneralLedger', icon: BookOpen, permission: 'ledger.read' },
+  { to: '/accounts', labelKey: 'layout.navChartOfAccounts', icon: Landmark, permission: 'accounts.read' },
+  { to: '/expense-accounts', labelKey: 'layout.navExpenseAccounts', icon: ReceiptText, permission: 'accounts.read' },
+  { to: '/search-rate', labelKey: 'layout.navSearchRate', icon: Search },
 ];
 
 const TITLES = {
-  '/': 'Dashboard',
-  '/settings': 'Settings',
-  '/customers': 'Customers',
-  '/customers/new': 'New customer',
-  '/suppliers': 'Suppliers',
-  '/suppliers/new': 'New supplier',
-  '/employees': 'Employees',
-  '/employees/new': 'New employee',
-  '/items': 'Items',
-  '/items/new': 'New item',
-  '/stock-audits': 'Stock audits',
-  '/sales': 'Sales slips',
-  '/purchases': 'Purchase slips',
-  '/general-ledger': 'General ledger',
-  '/reports': 'Reports',
-  '/reports/customers': 'Customer reports',
-  '/reports/suppliers': 'Supplier reports',
-  '/reports/items': 'Item search',
-  '/reports/demand': 'Demand list',
-  '/accounts': 'Chart of accounts',
-  '/accounts/new': 'New account',
-  '/expense-accounts': 'Expense accounts management',
-  '/expense-accounts-management': 'Expense accounts management',
-  '/expense-accounts/new': 'New expense account',
-  '/shareholders-accounts': 'Shareholders accounts',
-  '/shareholders-accounts/new': 'New shareholder account',
-  '/banks': 'Banks',
-  '/banks/new': 'New bank',
-  '/categories': 'Categories',
-  '/categories/new': 'New category',
-  '/measures': 'Measures',
-  '/measures/new': 'New measure',
-  '/brands': 'Brands',
-  '/brands/new': 'New brand',
-  '/users': 'User accounts',
-  '/users/new': 'New user',
-  '/company': 'Company profile',
-  '/change-password': 'Change password',
-  '/misc': 'Misc. settings',
-  '/shortcuts': 'Shortcut links',
-  '/audit': 'Audit trail',
-  '/backup': 'Backup & restore',
-  '/search-rate': 'Search rate',
-  '/customer-groups': 'Customer groups',
-  '/supplier-groups': 'Supplier groups',
-  '/sectors': 'Sectors',
-  '/areas': 'Areas',
-  '/zones': 'Zones',
-  '/cities': 'Cities',
-  '/countries': 'Countries',
+  '/': 'layout.navDashboard',
+  '/settings': 'layout.titleSettings',
+  '/customers': 'layout.navCustomers',
+  '/customers/new': 'layout.newCustomer',
+  '/suppliers': 'layout.navSuppliers',
+  '/suppliers/new': 'layout.newSupplier',
+  '/employees': 'layout.navEmployees',
+  '/employees/new': 'layout.newEmployee',
+  '/items': 'layout.navItems',
+  '/items/new': 'layout.newItem',
+  '/stock-audits': 'layout.navStockAudits',
+  '/sales': 'layout.navSalesSlips',
+  '/purchases': 'layout.navPurchaseSlips',
+  '/general-ledger': 'layout.navGeneralLedger',
+  '/reports': 'layout.navReports',
+  '/reports/customers': 'layout.titleCustomerReports',
+  '/reports/suppliers': 'layout.titleSupplierReports',
+  '/reports/items': 'layout.titleItemSearch',
+  '/reports/demand': 'layout.titleDemandList',
+  '/accounts': 'layout.navChartOfAccounts',
+  '/accounts/new': 'layout.newAccount',
+  '/expense-accounts': 'layout.titleExpenseAccountsManagement',
+  '/expense-accounts-management': 'layout.titleExpenseAccountsManagement',
+  '/expense-accounts/new': 'layout.newExpenseAccount',
+  '/shareholders-accounts': 'layout.titleShareholdersAccounts',
+  '/shareholders-accounts/new': 'layout.newShareholderAccount',
+  '/banks': 'layout.navBanks',
+  '/banks/new': 'layout.newBank',
+  '/categories': 'layout.navCategories',
+  '/categories/new': 'layout.newCategory',
+  '/measures': 'layout.navMeasures',
+  '/measures/new': 'layout.newMeasure',
+  '/brands': 'layout.navBrands',
+  '/brands/new': 'layout.newBrand',
+  '/users': 'layout.navUserAccounts',
+  '/users/new': 'layout.newUser',
+  '/company': 'layout.titleCompanyProfile',
+  '/change-password': 'layout.titleChangePassword',
+  '/misc': 'layout.titleMiscSettings',
+  '/shortcuts': 'layout.titleShortcutLinks',
+  '/audit': 'layout.navAuditTrail',
+  '/backup': 'layout.navBackupRestore',
+  '/search-rate': 'layout.navSearchRate',
+  '/customer-groups': 'layout.titleCustomerGroups',
+  '/supplier-groups': 'layout.titleSupplierGroups',
+  '/sectors': 'layout.navSectors',
+  '/areas': 'layout.navAreas',
+  '/zones': 'layout.navZones',
+  '/cities': 'layout.navCities',
+  '/countries': 'layout.navCountries',
 };
 
 // The floating action button follows the section the user is currently in.
 // Entries with `to` navigate to a dedicated create page; entries with `event`
 // open the create dialog on pages that create records in a modal/inline form.
 const QUICK_CREATE = {
-  '/customers': { to: '/customers/new', label: 'New customer', permission: 'masters.write' },
-  '/suppliers': { to: '/suppliers/new', label: 'New supplier', permission: 'masters.write' },
-  '/employees': { to: '/employees/new', label: 'New employee', permission: 'masters.write' },
-  '/items': { to: '/items/new', label: 'New item', permission: 'masters.write' },
-  '/reports/customers': { to: '/reports/customers/new', label: 'New customer', permission: 'masters.write' },
-  '/reports/suppliers': { to: '/reports/suppliers/new', label: 'New supplier', permission: 'masters.write' },
-  '/reports/items': { to: '/items/new', label: 'New item', permission: 'masters.write' },
-  '/banks': { to: '/banks/new', label: 'New bank', permission: 'masters.write' },
-  '/categories': { to: '/categories/new', label: 'New category', permission: 'masters.write' },
-  '/measures': { to: '/measures/new', label: 'New measure', permission: 'masters.write' },
-  '/brands': { to: '/brands/new', label: 'New brand', permission: 'masters.write' },
-  '/customer-groups': { to: '/customer-groups/new', label: 'New customer group', permission: 'masters.write' },
-  '/supplier-groups': { to: '/supplier-groups/new', label: 'New supplier group', permission: 'masters.write' },
-  '/sectors': { to: '/sectors/new', label: 'New sector', permission: 'masters.write' },
-  '/areas': { to: '/areas/new', label: 'New area', permission: 'masters.write' },
-  '/zones': { to: '/zones/new', label: 'New zone', permission: 'masters.write' },
-  '/cities': { to: '/cities/new', label: 'New city', permission: 'masters.write' },
-  '/countries': { to: '/countries/new', label: 'New country', permission: 'masters.write' },
-  '/shortcuts': { to: '/shortcuts/new', label: 'New shortcut', permission: 'shortcuts.write' },
-  '/accounts': { to: '/accounts/new', label: 'New account', permission: 'accounts.write' },
-  '/expense-accounts': { to: '/expense-accounts/new', label: 'New expense account', permission: 'accounts.write' },
+  '/customers': { to: '/customers/new', labelKey: 'layout.newCustomer', permission: 'masters.write' },
+  '/suppliers': { to: '/suppliers/new', labelKey: 'layout.newSupplier', permission: 'masters.write' },
+  '/employees': { to: '/employees/new', labelKey: 'layout.newEmployee', permission: 'masters.write' },
+  '/items': { to: '/items/new', labelKey: 'layout.newItem', permission: 'masters.write' },
+  '/reports/customers': { to: '/reports/customers/new', labelKey: 'layout.newCustomer', permission: 'masters.write' },
+  '/reports/suppliers': { to: '/reports/suppliers/new', labelKey: 'layout.newSupplier', permission: 'masters.write' },
+  '/reports/items': { to: '/items/new', labelKey: 'layout.newItem', permission: 'masters.write' },
+  '/banks': { to: '/banks/new', labelKey: 'layout.newBank', permission: 'masters.write' },
+  '/categories': { to: '/categories/new', labelKey: 'layout.newCategory', permission: 'masters.write' },
+  '/measures': { to: '/measures/new', labelKey: 'layout.newMeasure', permission: 'masters.write' },
+  '/brands': { to: '/brands/new', labelKey: 'layout.newBrand', permission: 'masters.write' },
+  '/customer-groups': { to: '/customer-groups/new', labelKey: 'layout.newCustomerGroup', permission: 'masters.write' },
+  '/supplier-groups': { to: '/supplier-groups/new', labelKey: 'layout.newSupplierGroup', permission: 'masters.write' },
+  '/sectors': { to: '/sectors/new', labelKey: 'layout.newSector', permission: 'masters.write' },
+  '/areas': { to: '/areas/new', labelKey: 'layout.newArea', permission: 'masters.write' },
+  '/zones': { to: '/zones/new', labelKey: 'layout.newZone', permission: 'masters.write' },
+  '/cities': { to: '/cities/new', labelKey: 'layout.newCity', permission: 'masters.write' },
+  '/countries': { to: '/countries/new', labelKey: 'layout.newCountry', permission: 'masters.write' },
+  '/shortcuts': { to: '/shortcuts/new', labelKey: 'layout.newShortcut', permission: 'shortcuts.write' },
+  '/accounts': { to: '/accounts/new', labelKey: 'layout.newAccount', permission: 'accounts.write' },
+  '/expense-accounts': { to: '/expense-accounts/new', labelKey: 'layout.newExpenseAccount', permission: 'accounts.write' },
   '/expense-accounts-management': {
     to: '/expense-accounts/new',
-    label: 'New expense account',
+    labelKey: 'layout.newExpenseAccount',
     permission: 'accounts.write',
   },
   '/shareholders-accounts': {
     to: '/shareholders-accounts/new',
-    label: 'New shareholder account',
+    labelKey: 'layout.newShareholderAccount',
     permission: 'accounts.write',
   },
-  '/sales': { event: 'lb:quick-create', label: 'New sale', permission: 'sales.write' },
-  '/purchases': { event: 'lb:quick-create', label: 'New purchase', permission: 'purchases.write' },
-  '/stock-audits': { event: 'lb:quick-create', label: 'Start stock audit', permission: 'stock.create' },
-  '/general-ledger': { event: 'lb:quick-create', label: 'New voucher', permission: 'accounts.write' },
-  '/users': { to: '/users/new', label: 'New user', adminOnly: true },
+  '/sales': { event: 'lb:quick-create', labelKey: 'layout.newSale', permission: 'sales.write' },
+  '/purchases': { event: 'lb:quick-create', labelKey: 'layout.newPurchase', permission: 'purchases.write' },
+  '/stock-audits': { event: 'lb:quick-create', labelKey: 'layout.startStockAudit', permission: 'stock.create' },
+  '/general-ledger': { event: 'lb:quick-create', labelKey: 'layout.newVoucher', permission: 'accounts.write' },
+  '/users': { to: '/users/new', labelKey: 'layout.newUser', adminOnly: true },
 };
 
-function pageTitle(pathname) {
-  if (TITLES[pathname]) return TITLES[pathname];
-  if (/^\/accounts\/\d+\/edit$/.test(pathname)) return 'Edit account';
-  if (/^\/expense-accounts\/new$/.test(pathname)) return 'New expense account';
-  if (/^\/expense-accounts\/\d+/.test(pathname)) return 'Expense account';
-  if (/^\/shareholders-accounts\/new$/.test(pathname)) return 'New shareholder account';
-  if (/^\/shareholders-accounts\/\d+/.test(pathname)) return 'Shareholder account';
-  if (/^\/customers\/\d+/.test(pathname)) return 'Customer details';
-  if (/^\/suppliers\/\d+/.test(pathname)) return 'Supplier details';
-  if (/^\/employees\/\d+/.test(pathname)) return 'Employee details';
-  if (/^\/items\/\d+/.test(pathname)) return 'Item details';
-  if (/^\/sales\/\d+/.test(pathname)) return 'Sales slip';
-  if (/^\/purchases\/\d+/.test(pathname)) return 'Purchase slip';
-  if (/^\/accounts\/\d+/.test(pathname)) return 'Account ledger';
-  if (/^\/users\/\d+/.test(pathname)) return 'User details';
-  if (/^\/stock-audits\/\d+/.test(pathname)) return 'Stock audit';
-  if (pathname.startsWith('/reports')) return 'Reports';
+function pageTitle(pathname, t) {
+  if (TITLES[pathname]) return t(TITLES[pathname]);
+  if (/^\/accounts\/\d+\/edit$/.test(pathname)) return t('layout.editAccount');
+  if (/^\/expense-accounts\/new$/.test(pathname)) return t('layout.newExpenseAccount');
+  if (/^\/expense-accounts\/\d+/.test(pathname)) return t('layout.titleExpenseAccount');
+  if (/^\/shareholders-accounts\/new$/.test(pathname)) return t('layout.newShareholderAccount');
+  if (/^\/shareholders-accounts\/\d+/.test(pathname)) return t('layout.titleShareholderAccount');
+  if (/^\/customers\/\d+/.test(pathname)) return t('layout.titleCustomerDetails');
+  if (/^\/suppliers\/\d+/.test(pathname)) return t('layout.titleSupplierDetails');
+  if (/^\/employees\/\d+/.test(pathname)) return t('layout.titleEmployeeDetails');
+  if (/^\/items\/\d+/.test(pathname)) return t('layout.titleItemDetails');
+  if (/^\/sales\/\d+/.test(pathname)) return t('layout.titleSalesSlip');
+  if (/^\/purchases\/\d+/.test(pathname)) return t('layout.titlePurchaseSlip');
+  if (/^\/accounts\/\d+/.test(pathname)) return t('layout.titleAccountLedger');
+  if (/^\/users\/\d+/.test(pathname)) return t('layout.titleUserDetails');
+  if (/^\/stock-audits\/\d+/.test(pathname)) return t('layout.titleStockAudit');
+  if (pathname.startsWith('/reports')) return t('layout.navReports');
   return 'GTEX';
 }
 
 function NavItem({ item, onNavigate }) {
+  const { t } = useTranslation();
   const Icon = item.icon;
   return (
     <NavLink
@@ -184,7 +187,7 @@ function NavItem({ item, onNavigate }) {
       onClick={onNavigate}
     >
       <Icon size={18} aria-hidden="true" />
-      <span>{item.label}</span>
+      <span>{t(item.labelKey)}</span>
     </NavLink>
   );
 }
@@ -232,6 +235,7 @@ function OriginMenu({ id, open, children, onClose }) {
 }
 
 function ThemeToggle() {
+  const { t } = useTranslation();
   const [theme, setTheme] = useState(() =>
     typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
   );
@@ -277,8 +281,10 @@ function ThemeToggle() {
       type="button"
       className="icon-btn theme-toggle"
       onClick={toggle}
-      aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-      title="Toggle theme"
+      aria-label={
+        theme === 'dark' ? t('layout.switchToLightTheme') : t('layout.switchToDarkTheme')
+      }
+      title={t("layout.toggleTheme")}
     >
       <IconSwap show={theme === 'dark'} A={Sun} B={Moon} />
     </button>
@@ -286,6 +292,7 @@ function ThemeToggle() {
 }
 
 function TopbarSearch({ navigate, canSearchItems }) {
+  const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
@@ -385,7 +392,7 @@ function TopbarSearch({ navigate, canSearchItems }) {
       <button
         type="button"
         className="icon-btn topbar-search-toggle"
-        aria-label={expanded ? 'Collapse search' : 'Expand search'}
+        aria-label={expanded ? t('layout.collapseSearch') : t('layout.expandSearch')}
         aria-expanded={expanded}
         onClick={() => {
           if (query) {
@@ -414,8 +421,8 @@ function TopbarSearch({ navigate, canSearchItems }) {
         }}
         onFocus={() => setExpanded(true)}
         onKeyDown={onKeyDown}
-        placeholder="Find an item by name, code or barcode…"
-        aria-label="Search items"
+        placeholder={t("layout.findAnItemByNameCodeOr")}
+        aria-label={t("layout.searchItems")}
         role="combobox"
         aria-expanded={showResults}
         aria-controls={listId}
@@ -424,11 +431,9 @@ function TopbarSearch({ navigate, canSearchItems }) {
         autoComplete="off"
       />
       {!showResults ? null : (
-        <div className="search-suggestions" id={listId} role="listbox" aria-label="Item suggestions">
+        <div className="search-suggestions" id={listId} role="listbox" aria-label={t("layout.itemSuggestions")}>
           {loading && !suggestions.length ? (
-            <div className="search-suggestion-empty" role="status">
-              Searching…
-            </div>
+            <div className="search-suggestion-empty" role="status">{t("layout.searching")}{' '}</div>
           ) : suggestions.length ? (
             suggestions.map((item, index) => (
               <button
@@ -451,7 +456,7 @@ function TopbarSearch({ navigate, canSearchItems }) {
               </button>
             ))
           ) : (
-            <div className="search-suggestion-empty">No matching items.</div>
+            <div className="search-suggestion-empty">{t("layout.noMatchingItems")}</div>
           )}
           <button
             type="button"
@@ -462,8 +467,7 @@ function TopbarSearch({ navigate, canSearchItems }) {
               setOpen(false);
               navigate(q ? `/search-rate?q=${encodeURIComponent(q)}` : '/search-rate');
             }}
-          >
-            Search all results for “{query.trim()}”
+          >{t('layout.searchAllResultsFor', { query: query.trim() })}
           </button>
         </div>
       )}
@@ -472,6 +476,7 @@ function TopbarSearch({ navigate, canSearchItems }) {
 }
 
 export default function Layout() {
+  const { t } = useTranslation();
   const { user, logout, has } = useAuth();
   const { company, shortcuts, refreshShortcuts } = useMeta();
   const { notify } = useToast();
@@ -495,8 +500,8 @@ export default function Layout() {
   }, [location.pathname]);
 
   useEffect(() => {
-    document.title = `${pageTitle(location.pathname)} · GTEX`;
-  }, [location.pathname]);
+    document.title = `${pageTitle(location.pathname, t)} · GTEX`;
+  }, [location.pathname, t]);
 
   useEffect(() => {
     if (!menu) return undefined;
@@ -530,62 +535,63 @@ export default function Layout() {
 
   return (
     <div className="app-shell">
-      {sidebarOpen ? <button type="button" className="sidebar-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} /> : null}
+      {sidebarOpen ? <button type="button" className="sidebar-scrim" aria-label={t("layout.closeNavigation")} onClick={() => setSidebarOpen(false)} /> : null}
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-brand">
           <div className="brand-mark">
             {company?.logo_path ? (
-              <img src={fileUrl(company.logo_path)} alt={`${company?.name || 'GTEX'} logo`} decoding="async" />
+              <img src={fileUrl(company.logo_path)} alt={t('layout.companyLogo', { name: company?.name || 'GTEX' })} decoding="async" />
             ) : (
               <BookOpen size={22} aria-hidden="true" />
             )}
           </div>
           <div className="brand-copy">
             <strong>{company?.name || 'GTEX'}</strong>
-            <span>Local business manager</span>
+            <span>{t("layout.localBusinessManager")}</span>
           </div>
-          <button type="button" className="icon-btn sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation">
+          <button type="button" className="icon-btn sidebar-close" onClick={() => setSidebarOpen(false)} aria-label={t("layout.closeNavigation")}>
             <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        <nav className="sidebar-nav" aria-label="Main navigation">
-          <div className="nav-section">Workspace</div>
+        <nav className="sidebar-nav" aria-label={t("layout.mainNavigation")}>
+          <div className="nav-section">{t("layout.workspace")}</div>
           {NAV_MAIN.map((item) => (
             <NavItem key={item.to} item={item} />
           ))}
-          <div className="nav-section">Finance</div>
+          <div className="nav-section">{t("layout.finance")}</div>
           {NAV_FINANCE.filter((item) => !item.permission || has(item.permission)).map((item) => (
             <NavItem key={item.to} item={item} />
           ))}
-          <div className="nav-section">System</div>
-          <NavItem item={{ to: '/settings', label: 'Settings', icon: Settings }} />
-          {user?.role === 'admin' ? <NavItem item={{ to: '/users', label: 'User accounts', icon: UserCircle2 }} /> : null}
-          {has('audit.read') ? <NavItem item={{ to: '/audit', label: 'Audit trail', icon: History }} /> : null}
-          {has('backup.read') ? <NavItem item={{ to: '/backup', label: 'Backup & restore', icon: DatabaseBackup }} /> : null}
+          <div className="nav-section">{t("layout.system")}</div>
+          <NavItem item={{ to: '/settings', labelKey: 'layout.navSettings', icon: Settings }} />
+          {user?.role === 'admin' ? <NavItem item={{ to: '/users', labelKey: 'layout.navUserAccounts', icon: UserCircle2 }} /> : null}
+          {has('audit.read') ? <NavItem item={{ to: '/audit', labelKey: 'layout.navAuditTrail', icon: History }} /> : null}
+          {has('backup.read') ? <NavItem item={{ to: '/backup', labelKey: 'layout.navBackupRestore', icon: DatabaseBackup }} /> : null}
         </nav>
 
         <div className="sidebar-foot">
           <div className="sidebar-tip">
             <CircleHelp size={16} aria-hidden="true" />
-            <span>All data stays on this computer.</span>
+            <span>{t("layout.allDataStaysOnThisComputer")}</span>
           </div>
-          <span className="version">GTEX v1.0</span>
+          <span className="version">{t("layout.gtexV10")}</span>
         </div>
       </aside>
 
       <div className="main-area">
         <header className="topbar">
           <div className="topbar-left">
-            <button type="button" className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)} aria-label="Open navigation">
+            <button type="button" className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)} aria-label={t("layout.openNavigation")}>
               <Menu size={20} aria-hidden="true" />
             </button>
-            <span className="topbar-title">{pageTitle(location.pathname)}</span>
+            <span className="topbar-title">{pageTitle(location.pathname, t)}</span>
           </div>
 
           <TopbarSearch navigate={navigate} canSearchItems={has('items.read')} />
 
           <div className="topbar-actions">
+            <LanguageSwitcher compact />
             <ThemeToggle />
 
             <div className="dropdown-wrap">
@@ -597,17 +603,17 @@ export default function Layout() {
                 aria-haspopup="menu"
                 aria-expanded={menu === 'shortcuts'}
                 aria-controls="shortcuts-menu"
-                aria-label="Shortcut links"
+                aria-label={t("layout.shortcutLinks")}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (menu !== 'shortcuts') refreshShortcuts();
                   setMenu(menu === 'shortcuts' ? null : 'shortcuts');
                 }}
               >
-                <Link2 size={16} aria-hidden="true" /> <span className="hide-sm">Shortcuts</span> <ChevronDown size={14} aria-hidden="true" />
+                <Link2 size={16} aria-hidden="true" /> <span className="hide-sm">{t("layout.shortcuts")}</span> <ChevronDown size={14} aria-hidden="true" />
               </button>
               <OriginMenu id="shortcuts-menu" open={menu === 'shortcuts'} onClose={() => setMenu(null)}>
-                <div className="dropdown-head">Shortcut links</div>
+                <div className="dropdown-head">{t("layout.shortcutLinks")}</div>
                 {shortcuts.length ? (
                   shortcuts.map((shortcut) => (
                     <Link key={shortcut.id} to={shortcut.route} role="menuitem" className="dropdown-item">
@@ -615,11 +621,10 @@ export default function Layout() {
                     </Link>
                   ))
                 ) : (
-                  <div className="dropdown-empty">No shortcuts configured.</div>
+                  <div className="dropdown-empty">{t("layout.noShortcutsConfigured")}</div>
                 )}
                 <Link to="/shortcuts" role="menuitem" className="dropdown-item dropdown-link">
-                  <Settings size={15} aria-hidden="true" /> Manage shortcuts
-                </Link>
+                  <Settings size={15} aria-hidden="true" />{' '}{t("layout.manageShortcuts")}{' '}</Link>
               </OriginMenu>
             </div>
 
@@ -632,7 +637,7 @@ export default function Layout() {
                 aria-haspopup="menu"
                 aria-expanded={menu === 'user'}
                 aria-controls="user-menu"
-                aria-label={`Account menu for ${user?.full_name || user?.username || 'user'}`}
+                aria-label={t('layout.accountMenuFor', { name: user?.full_name || user?.username || t('layout.user') })}
                 onClick={(e) => {
                   e.stopPropagation();
                   setMenu(menu === 'user' ? null : 'user');
@@ -651,19 +656,15 @@ export default function Layout() {
                   <span>{user?.username}</span>
                 </div>
                 <Link to="/company" role="menuitem" className="dropdown-item">
-                  <Building2 size={15} aria-hidden="true" /> Company profile
-                </Link>
+                  <Building2 size={15} aria-hidden="true" />{' '}{t("layout.companyProfile")}{' '}</Link>
                 <Link to="/change-password" role="menuitem" className="dropdown-item">
-                  <KeyRound size={15} aria-hidden="true" /> Change password
-                </Link>
+                  <KeyRound size={15} aria-hidden="true" />{' '}{t("layout.changePassword")}{' '}</Link>
                 {user?.role === 'admin' ? (
                   <Link to="/misc" role="menuitem" className="dropdown-item">
-                    <Settings size={15} aria-hidden="true" /> Misc. settings
-                  </Link>
+                    <Settings size={15} aria-hidden="true" />{' '}{t("layout.miscSettings")}{' '}</Link>
                 ) : null}
                 <button type="button" role="menuitem" className="dropdown-item danger" onClick={handleLogout}>
-                  <LogOut size={15} aria-hidden="true" /> Sign out
-                </button>
+                  <LogOut size={15} aria-hidden="true" />{' '}{t("layout.signOut")}{' '}</button>
               </OriginMenu>
             </div>
           </div>
@@ -677,9 +678,7 @@ export default function Layout() {
               <span />
             </span>
             <span>
-              <strong>Waking the database…</strong> first load can take a few seconds. Your page will
-              appear automatically.
-            </span>
+              <strong>{t("layout.wakingTheDatabase")}</strong>{' '}{t("layout.firstLoadCanTakeAFewSeconds")}{' '}</span>
           </div>
         ) : null}
 
@@ -690,22 +689,27 @@ export default function Layout() {
         </main>
 
         <footer className="app-footer">
-          <span>GTEX — local-first business management</span>
-          <span>Signed in as {user?.username}</span>
+          <span>{t("layout.gtexLocalFirstBusinessManagement")}</span>
+          <span>{t("layout.signedInAs")}{' '}{user?.username}</span>
         </footer>
       </div>
 
       {canQuickCreate ? (
         quickCreate.to ? (
-          <Link to={quickCreate.to} className="fab" title={quickCreate.label} aria-label={quickCreate.label}>
+          <Link
+            to={quickCreate.to}
+            className="fab"
+            title={t(quickCreate.labelKey)}
+            aria-label={t(quickCreate.labelKey)}
+          >
             <Plus size={22} aria-hidden="true" />
           </Link>
         ) : (
           <button
             type="button"
             className="fab"
-            title={quickCreate.label}
-            aria-label={quickCreate.label}
+            title={t(quickCreate.labelKey)}
+            aria-label={t(quickCreate.labelKey)}
             onClick={() => window.dispatchEvent(new CustomEvent(quickCreate.event))}
           >
             <Plus size={22} aria-hidden="true" />
