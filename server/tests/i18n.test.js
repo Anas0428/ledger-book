@@ -158,6 +158,37 @@ test('slip preview renders a PDF in the requested language', async () => {
   assert.notDeepEqual(buffers.ur, buffers.en);
 });
 
+test('slip download re-renders in the requested language', async () => {
+  const existing = await admin.request('/api/customers?pageSize=1');
+  const partyId = existing.data.rows?.[0]?.id ?? existing.data.items?.[0]?.id;
+  const items = await admin.request('/api/items?pageSize=1');
+  const itemId = items.data.rows?.[0]?.id ?? items.data.items?.[0]?.id;
+  assert.ok(partyId && itemId, 'seeded customer and item required');
+
+  const created = await admin.request('/api/sales', {
+    method: 'POST',
+    body: {
+      party_id: partyId,
+      document_date: todayInputSafe(),
+      lines: [{ item_id: itemId, unit: 'pcs', qty: 1, unit_price: 100, discount: 0 }],
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  const transactionId = created.data.transaction.id;
+
+  const downloads = {};
+  for (const lang of ['en', 'ur']) {
+    const res = await admin.request(
+      `/api/sales/${transactionId}/slip/download?lang=${lang}`,
+    );
+    assert.equal(res.status, 200, `download ${lang}: ${JSON.stringify(res.data)}`);
+    assert.equal(res.buffer.slice(0, 5).toString(), '%PDF-');
+    downloads[lang] = res.buffer;
+  }
+  assert.ok(downloads.ur.includes('NotoNaskhArabic'), 'urdu download should embed the Urdu font');
+  assert.notDeepEqual(downloads.ur, downloads.en);
+});
+
 function todayInputSafe() {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, '0');

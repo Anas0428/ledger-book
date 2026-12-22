@@ -712,21 +712,21 @@ export async function getSlipPdf(docType, transactionId, user, { recordExport = 
       row = await db
         .prepare('SELECT * FROM slips WHERE doc_type = ? AND transaction_id = ?')
         .get(docType, Number(transactionId));
-    } else {
-      const { transaction, party, lines } = await loadTradeDocument(docType, transactionId);
-      const companyInfo = await loadCompany();
-      const buffer = await renderSlipPdf({
-        docType,
-        transaction,
-        party,
-        lines,
-        slipNo: row.slip_no,
-        companyInfo,
-        lang,
-      });
-      row = { ...row, pdf_data: buffer, size_bytes: buffer.length };
     }
   }
+  // Render on demand so the downloaded slip always matches the requested
+  // language; the stored PDF remains the canonical generated artifact.
+  const { transaction, party, lines } = await loadTradeDocument(docType, transactionId);
+  const companyInfo = await loadCompany();
+  const buffer = await renderSlipPdf({
+    docType,
+    transaction,
+    party,
+    lines,
+    slipNo: row.slip_no,
+    companyInfo,
+    lang,
+  });
   if (recordExport) {
     const at = nowIso();
     await db
@@ -745,12 +745,12 @@ export async function getSlipPdf(docType, transactionId, user, { recordExport = 
         transaction_id: row.transaction_id,
         transaction_number: row.transaction_number,
         method,
-        size_bytes: row.size_bytes,
+        size_bytes: buffer.length,
       },
     });
   }
   return {
-    buffer: row.pdf_data,
+    buffer,
     filename: row.filename,
     contentType: 'application/pdf',
     slipNo: row.slip_no,
