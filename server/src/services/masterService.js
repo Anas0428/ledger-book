@@ -8,6 +8,7 @@ import { hasPermission } from '../core/permissions.js';
 import { fromMinor } from '../core/money.js';
 import { accountOpeningMovement, adjustOpeningBalance } from './accountService.js';
 import { invalidateMetaCache } from '../core/cache.js';
+import { attachPersonRolesToRows, preparePersonCode } from './personCodeService.js';
 
 // Identifier fields should not use fuzzy trigram matching; partial ILIKE still applies.
 const EXACT_SEARCH_FIELDS = new Set(['manual_code', 'barcode', 'mobile', 'mobile2', 'telephone', 'email', 'cnic', 'ntn']);
@@ -200,7 +201,7 @@ export async function queryPage(resource, params, user) {
   const rawRows = page === requestedPage
     ? initialRows
     : await db.prepare(rowsSql).all(...args, pageSize, (page - 1) * pageSize);
-  const rows = rawRows.map((row) => decorateRow(resource, row, user));
+  const rows = await attachPersonRolesToRows(resource, rawRows.map((row) => decorateRow(resource, row, user)));
 
   return { rows, total, page, pageSize, pages, sort, dir: dir.toLowerCase() };
 }
@@ -212,7 +213,8 @@ export async function getRecord(resource, id, user) {
     .prepare(`SELECT ${select} FROM ${resource.table} t ${joins.join(' ')} WHERE t.id = ?`)
     .get(Number(id));
   if (!row) throw notFound(`${resource.singular} not found`);
-  return decorateRow(resource, row, user);
+  const [record] = await attachPersonRolesToRows(resource, [decorateRow(resource, row, user)]);
+  return record;
 }
 
 export async function rawRecord(resource, id) {
@@ -413,6 +415,7 @@ export async function createRecord(resource, payload, user) {
   if (cols.has('updated_by')) data.updated_by = user.id;
 
   const id = await tx(async () => {
+    await preparePersonCode(resource, data);
     const keys = Object.keys(data);
     const placeholders = keys.map(() => '?').join(', ');
     const inserted = await getDb()

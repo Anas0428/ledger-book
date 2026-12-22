@@ -1681,6 +1681,28 @@ h3 {
   color: #0b6a6a;
 }
 
+/* Shared person code / role identity */
+.person-role-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.primary-cell .person-role-chips {
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.primary-cell .person-role-chips .badge {
+  font-size: 11px;
+  padding: 1px 7px;
+}
+
+.person-match-banner p {
+  margin-bottom: 2px;
+}
+
 .variance-pills {
   display: flex;
   gap: 4px;

@@ -328,7 +328,6 @@ test('customers support create, search, update, archive and restore', async () =
     first_name: 'API',
     last_name: 'Customer',
     mobile: '03001112223',
-    manual_code: 'API-C-1',
     email: 'api.customer@example.com',
   };
   const created = await admin.request('/api/customers', { method: 'POST', body: payload });
@@ -336,13 +335,17 @@ test('customers support create, search, update, archive and restore', async () =
   customerId = created.data.id;
   assert.equal(created.data.display_name, 'API Customer');
   assert.equal(created.data.active, true);
+  assert.match(created.data.manual_code, /^\d{4}$/);
+  assert.equal(created.data.person_code, created.data.manual_code);
+  assert.deepEqual(created.data.person_roles, ['customer']);
 
   const duplicate = await admin.request('/api/customers', {
     method: 'POST',
-    body: { ...payload, mobile: '03001112224' },
+    body: { ...payload, first_name: 'Duplicate' },
   });
   assert.equal(duplicate.status, 409);
-  assert.match(duplicate.data.fields.manual_code, /already in use/i);
+  assert.match(duplicate.data.fields.mobile, /already registered as a customer/i);
+  assert.ok(duplicate.data.fields.mobile.includes(created.data.manual_code));
 
   const invalid = await admin.request('/api/customers', {
     method: 'POST',
@@ -375,6 +378,131 @@ test('customers support create, search, update, archive and restore', async () =
   const restored = await admin.request(`/api/customers/${customerId}/restore`, { method: 'POST' });
   assert.equal(restored.status, 200);
   assert.equal(restored.data.active, true);
+});
+
+test('manual codes are auto-generated 4-digit values shared by mobile across roles', async () => {
+  const meta = await admin.request('/api/meta');
+  for (const key of ['customers', 'suppliers']) {
+    const resource = meta.data.resources.find((r) => r.key === key);
+    const codeField = resource.fields.find((f) => f.name === 'manual_code');
+    assert.equal(codeField.readOnly, true, `${key} manual_code should be read-only`);
+  }
+  const employees = meta.data.resources.find((r) => r.key === 'employees');
+  assert.equal(employees.fields.find((f) => f.name === 'employee_code').readOnly, true);
+
+  const mobile = '03007770001';
+  const supplier = await admin.request('/api/suppliers', {
+    method: 'POST',
+    body: {
+      account_title: 'Shared Person',
+      first_name: 'Shared',
+      last_name: 'Person',
+      mobile,
+      manual_code: 'IGNORED',
+    },
+  });
+  assert.equal(supplier.status, 201, JSON.stringify(supplier.data));
+  assert.match(supplier.data.manual_code, /^\d{4}$/);
+  assert.notEqual(supplier.data.manual_code, 'IGNORED');
+  assert.equal(supplier.data.person_code, supplier.data.manual_code);
+  assert.deepEqual(supplier.data.person_roles, ['supplier']);
+
+  const customer = await admin.request('/api/customers', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      first_name: 'Shared',
+      last_name: 'Person',
+      mobile: '+92 300 7770001',
+      is_cash: true,
+    },
+  });
+  assert.equal(customer.status, 201, JSON.stringify(customer.data));
+  assert.equal(customer.data.manual_code, supplier.data.manual_code);
+  assert.equal(customer.data.person_code, supplier.data.manual_code);
+  assert.deepEqual(customer.data.person_roles, ['customer', 'supplier']);
+
+  const supplierReload = await admin.request(`/api/suppliers/${supplier.data.id}`);
+  assert.equal(supplierReload.status, 200);
+  assert.deepEqual(supplierReload.data.person_roles, ['customer', 'supplier']);
+
+  const employee = await admin.request('/api/employees', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      first_name: 'Shared',
+      last_name: 'Person',
+      mobile,
+      salary_type: 'Monthly',
+    },
+  });
+  assert.equal(employee.status, 201, JSON.stringify(employee.data));
+  assert.equal(employee.data.employee_code, customer.data.manual_code);
+  assert.equal(employee.data.person_code, customer.data.manual_code);
+  assert.deepEqual(employee.data.person_roles, ['customer', 'supplier', 'employee']);
+
+  const lookup = await admin.request(`/api/people/lookup?mobile=${encodeURIComponent(mobile)}`);
+  assert.equal(lookup.status, 200);
+  assert.equal(lookup.data.match.code, customer.data.manual_code);
+  assert.deepEqual(lookup.data.match.roles, ['customer', 'supplier', 'employee']);
+
+  const duplicateCustomer = await admin.request('/api/customers', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      first_name: 'Duplicate',
+      last_name: 'Person',
+      mobile,
+      is_cash: true,
+    },
+  });
+  assert.equal(duplicateCustomer.status, 409);
+  assert.match(duplicateCustomer.data.fields.mobile, /already registered as a customer/i);
+  assert.ok(duplicateCustomer.data.fields.mobile.includes(customer.data.manual_code));
+
+  const nextCustomer = await admin.request('/api/customers', {
+    method: 'POST',
+    body: {
+      registration_date: todayInput(),
+      first_name: 'Next',
+      last_name: 'Person',
+      mobile: '03007770002',
+      is_cash: true,
+    },
+  });
+  assert.equal(nextCustomer.status, 201, JSON.stringify(nextCustomer.data));
+  assert.equal(Number(nextCustomer.data.manual_code), Number(customer.data.manual_code) + 1);
+});
+
+test('new records reuse an existing legacy code without changing existing records', async () => {
+  const { getDb, nowIso } = await import('../src/db/database.js');
+  const now = nowIso();
+  const legacy = await getDb()
+    .prepare(
+      `INSERT INTO customers
+        (registration_date, account_title, manual_code, first_name, last_name, mobile, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?) RETURNING id, manual_code`,
+    )
+    .get(todayInput(), 'Legacy Person', 'C-9001', 'Legacy', 'Person', '03007770003', now, now);
+  assert.equal(legacy.manual_code, 'C-9001');
+
+  const supplier = await admin.request('/api/suppliers', {
+    method: 'POST',
+    body: {
+      account_title: 'Legacy Person',
+      first_name: 'Legacy',
+      last_name: 'Person',
+      mobile: '03007770003',
+    },
+  });
+  assert.equal(supplier.status, 201, JSON.stringify(supplier.data));
+  assert.equal(supplier.data.manual_code, 'C-9001');
+  assert.deepEqual(supplier.data.person_roles, ['customer', 'supplier']);
+
+  const customerRow = await getDb()
+    .prepare('SELECT manual_code FROM customers WHERE id = ?')
+    .get(legacy.id);
+  assert.equal(customerRow.manual_code, 'C-9001');
 });
 
 test('items track opening stock, adjustments and price history', async () => {

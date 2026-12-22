@@ -25,8 +25,24 @@ import { getDb, nowIso, tx } from '../db/database.js';
 import { recordAudit } from '../core/audit.js';
 import { forbidden, unprocessable } from '../core/errors.js';
 import { toMinor, fromMinor } from '../core/money.js';
+import { lookupPersonByMobile } from '../services/personCodeService.js';
 
 const router = express.Router();
+
+/* ----------------------------------------------------------- person lookup */
+
+router.get('/people/lookup', async (req, res, next) => {
+  try {
+    if (!hasPermission(req.user, 'masters.read')) {
+      throw forbidden('You do not have permission to look up person records.');
+    }
+    const mobile = String(req.query.mobile || '').trim();
+    if (!mobile) return res.json({ match: null });
+    res.json({ match: await lookupPersonByMobile(mobile) });
+  } catch (error) {
+    next(error);
+  }
+});
 
 /* ----------------------------------------------------------- chart of accounts tree */
 

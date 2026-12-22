@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Save, Plus, Loader2 } from 'lucide-react';
-import { api } from '../api.js';
+import { AlertCircle, ArrowLeft, Save, Plus, Loader2, Users } from 'lucide-react';
+import { api, queryString } from '../api.js';
 import { useMeta } from '../context/MetaContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
@@ -12,7 +12,14 @@ import RefSelect from './RefSelect.jsx';
 import ImageUpload from './ImageUpload.jsx';
 import Modal from './Modal.jsx';
 import SuccessCheck from './SuccessCheck.jsx';
+import Badge from './Badge.jsx';
 import { FormSkeleton } from './Loading.jsx';
+import {
+  PERSON_ROLE_BY_RESOURCE,
+  PERSON_ROLE_LABELS,
+  PERSON_ROLE_TONES,
+  isPersonResource,
+} from '../personRoles.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -162,6 +169,8 @@ export default function ResourceForm({
   const navigate = useNavigate();
   const resource = getResource(resourceKey);
   const isEdit = Boolean(recordId);
+  const personResource = isPersonResource(resourceKey);
+  const currentPersonRole = PERSON_ROLE_BY_RESOURCE[resourceKey] || null;
 
   const [record, setRecord] = useState(null);
   const [values, setValues] = useState({});
@@ -170,6 +179,7 @@ export default function ResourceForm({
   const [errors, setErrors] = useState({});
   const [generalError, setGeneralError] = useState(null);
   const [loadError, setLoadError] = useState(null);
+  const [personMatch, setPersonMatch] = useState(null);
   const [priceReason, setPriceReason] = useState('');
   const [override, setOverride] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
@@ -218,6 +228,32 @@ export default function ResourceForm({
       active = false;
     };
   }, [resourceKey, recordId, resource, isEdit, reloadToken]);
+
+  useEffect(() => {
+    if (!personResource || isEdit) {
+      setPersonMatch(null);
+      return undefined;
+    }
+    const mobile = String(values.mobile || '').trim();
+    if (mobile.replace(/[^0-9]/g, '').length < 10) {
+      setPersonMatch(null);
+      return undefined;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      api(`/people/lookup${queryString({ mobile })}`)
+        .then((data) => {
+          if (active) setPersonMatch(data?.match || null);
+        })
+        .catch(() => {
+          if (active) setPersonMatch(null);
+        });
+    }, 300);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [personResource, isEdit, values.mobile]);
 
   const dirty = useMemo(() => JSON.stringify(values) !== initialRef.current, [values]);
   const blocker = useBlocker(
@@ -491,6 +527,58 @@ export default function ResourceForm({
       {savedNote ? (
         <div className="alert alert-success form-success" role="status">
           <SuccessCheck label={savedNote} />
+        </div>
+      ) : null}
+
+      {personResource && isEdit && record?.person_roles?.length > 1 ? (
+        <div className="alert alert-info person-match-banner">
+          <Users size={18} aria-hidden="true" />
+          <div>
+            <strong>Person code {record.person_code || '—'} — linked across roles</strong>
+            <p>
+              This person is also linked as{' '}
+              {record.person_roles
+                .filter((role) => role !== currentPersonRole)
+                .map((role) => PERSON_ROLE_LABELS[role] || role)
+                .join(', ')}
+              . Records with the same mobile number share this code.
+            </p>
+            <span className="person-role-chips">
+              {record.person_roles.map((role) => (
+                <Badge key={role} tone={PERSON_ROLE_TONES[role] || 'gray'}>
+                  {PERSON_ROLE_LABELS[role] || role}
+                </Badge>
+              ))}
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {personResource && !isEdit && personMatch ? (
+        <div
+          className={`alert ${personMatch.roles?.includes(currentPersonRole) ? 'alert-warning' : 'alert-info'} person-match-banner`}
+          role="status"
+        >
+          <Users size={18} aria-hidden="true" />
+          <div>
+            <strong>
+              {personMatch.roles?.includes(currentPersonRole)
+                ? `This mobile number is already registered as a ${resource.singular.toLowerCase()}`
+                : `Existing person found${personMatch.code ? ` — code ${personMatch.code}` : ''}`}
+            </strong>
+            <p>
+              {personMatch.roles?.includes(currentPersonRole)
+                ? `${personMatch.name || 'An existing record'}${personMatch.code ? ` (code ${personMatch.code})` : ''} already uses this mobile number. Open that record instead of creating a duplicate.`
+                : `${personMatch.name || 'A record with this mobile number'} already exists. This ${resource.singular.toLowerCase()} will use ${personMatch.code ? `the same code (${personMatch.code})` : 'the same person code'}.`}
+            </p>
+            <span className="person-role-chips">
+              {(personMatch.roles || []).map((role) => (
+                <Badge key={role} tone={PERSON_ROLE_TONES[role] || 'gray'}>
+                  {PERSON_ROLE_LABELS[role] || role}
+                </Badge>
+              ))}
+            </span>
+          </div>
         </div>
       ) : null}
 
@@ -769,6 +857,7 @@ function Field({ field, value, onChange, onBlurValidate, error, disabled, isEdit
         max={field.max !== undefined && inputType === 'number' ? field.max : undefined}
         inputMode={inputMode}
         maxLength={inputType === 'text' || inputType === 'email' ? field.max : undefined}
+        placeholder={field.placeholder}
         autoComplete={autocompleteFor(field)}
       />
     );

@@ -28,6 +28,7 @@ import Badge from './Badge.jsx';
 import RefSelect from './RefSelect.jsx';
 import Modal from './Modal.jsx';
 import { TableSkeleton } from './Loading.jsx';
+import { PERSON_ROLE_LABELS, PERSON_ROLE_TONES } from '../personRoles.js';
 
 function useDelayedFlag(value, delay = 140) {
   const [shown, setShown] = useState(false);
@@ -331,12 +332,22 @@ export default function ResourceList({
     const field = col.field;
     const raw = row[col.key];
     if (col.key === 'display_name') {
+      const personCode = row.person_code || row.manual_code || row.employee_code;
       return (
         <div className="primary-cell">
           <Link to={target} className="primary-link" onClick={(e) => e.stopPropagation()}>
             {row.display_name || '—'}
           </Link>
-          {row.manual_code ? <small>{row.manual_code}</small> : null}
+          {personCode ? <small>{personCode}</small> : null}
+          {row.person_roles?.length > 1 ? (
+            <span className="person-role-chips" aria-label={`Linked roles: ${row.person_roles.map((role) => PERSON_ROLE_LABELS[role] || role).join(', ')}`}>
+              {row.person_roles.map((role) => (
+                <Badge key={role} tone={PERSON_ROLE_TONES[role] || 'gray'}>
+                  {PERSON_ROLE_LABELS[role] || role}
+                </Badge>
+              ))}
+            </span>
+          ) : null}
         </div>
       );
     }

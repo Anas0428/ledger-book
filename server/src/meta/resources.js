@@ -30,14 +30,14 @@ export const REFS = {
   customers: {
     table: 'customers',
     column: 'first_name',
-    labelSql: "COALESCE(NULLIF(trim(account_title), ''), trim(first_name || ' ' || COALESCE(last_name, '')))",
+    labelSql: "COALESCE(NULLIF(trim(account_title), ''), trim(first_name || ' ' || COALESCE(last_name, ''))) || CASE WHEN manual_code IS NOT NULL AND trim(manual_code) <> '' THEN ' (' || manual_code || ')' ELSE '' END",
     label: 'Customer',
     inline: false,
   },
   suppliers: {
     table: 'suppliers',
     column: 'first_name',
-    labelSql: "COALESCE(NULLIF(trim(account_title), ''), trim(first_name || ' ' || COALESCE(last_name, '')))",
+    labelSql: "COALESCE(NULLIF(trim(account_title), ''), trim(first_name || ' ' || COALESCE(last_name, ''))) || CASE WHEN manual_code IS NOT NULL AND trim(manual_code) <> '' THEN ' (' || manual_code || ')' ELSE '' END",
     label: 'Supplier',
     inline: false,
   },
@@ -93,7 +93,13 @@ const CUSTOMER_FIELDS = [
     section: 'Registration',
   },
   text('account_title', 'Account title', { max: 200, section: 'Account' }),
-  text('manual_code', 'Manual code', { max: 60, section: 'Account', help: 'User-assigned code; must be unique when entered.' }),
+  text('manual_code', 'Manual code', {
+    max: 60,
+    section: 'Account',
+    readOnly: true,
+    placeholder: 'Auto-generated',
+    help: "Auto-generated 4-digit code shared with the same person's supplier and employee records.",
+  }),
   text('ntn', 'NTN', { type: 'ntn', section: 'Account', max: 30 }),
   text('cnic', 'CNIC', { type: 'cnic', section: 'Account', max: 30 }),
   text('first_name', 'First name', { required: true, max: 120, section: 'Personal details' }),
@@ -142,6 +148,13 @@ const CUSTOMER_FIELDS = [
 const SUPPLIER_FIELDS = [
   { name: 'supplier_group_id', label: 'Supplier group', type: 'ref', ref: 'supplierGroups', inline: true, section: 'Account' },
   text('account_title', 'Account title', { max: 200, section: 'Account' }),
+  text('manual_code', 'Manual code', {
+    max: 60,
+    section: 'Account',
+    readOnly: true,
+    placeholder: 'Auto-generated',
+    help: "Auto-generated 4-digit code shared with the same person's customer and employee records.",
+  }),
   text('first_name', 'First name', { required: true, max: 120, section: 'Personal details' }),
   text('last_name', 'Last name', { max: 120, section: 'Personal details' }),
   text('mobile', 'Mobile number', { type: 'phone', required: true, max: 40, section: 'Contact' }),
@@ -161,7 +174,13 @@ const SUPPLIER_FIELDS = [
 
 const EMPLOYEE_FIELDS = [
   date('registration_date', 'Registration date', { required: true, section: 'Employment' }),
-  text('employee_code', 'Employee code', { max: 60, required: true, section: 'Employment' }),
+  text('employee_code', 'Employee code', {
+    max: 60,
+    section: 'Employment',
+    readOnly: true,
+    placeholder: 'Auto-generated',
+    help: "Auto-generated 4-digit code shared with the same person's customer and supplier records.",
+  }),
   text('account_title', 'Account title', { max: 200, section: 'Employment' }),
   text('designation', 'Designation', { max: 160, section: 'Employment' }),
   {
@@ -310,16 +329,18 @@ export const RESOURCES = {
     table: 'suppliers',
     description: 'Supplier master and supplier reports.',
     fields: SUPPLIER_FIELDS,
-    listColumns: ['display_name', 'mobile', 'city_id', 'supplier_group_id', 'bank_name', 'email'],
-    searchFields: ['first_name', 'last_name', 'account_title', 'mobile', 'email', 'cnic', 'bank_name', 'bank_account_number'],
-    sortable: ['id', 'first_name', 'last_name', 'account_title', 'mobile', 'email', 'created_at'],
+    listColumns: ['display_name', 'manual_code', 'mobile', 'city_id', 'supplier_group_id', 'bank_name', 'email'],
+    searchFields: ['first_name', 'last_name', 'account_title', 'manual_code', 'mobile', 'email', 'cnic', 'bank_name', 'bank_account_number'],
+    sortable: ['id', 'first_name', 'last_name', 'account_title', 'manual_code', 'mobile', 'email', 'created_at'],
     filters: [
       { param: 'supplier_group_id', column: 'supplier_group_id', type: 'ref', ref: 'supplierGroups', label: 'Supplier group' },
       { param: 'city_id', column: 'city_id', type: 'ref', ref: 'cities', label: 'City' },
+      { param: 'manual_code', column: 'manual_code', type: 'text', label: 'M. code' },
       { param: 'cnic', column: 'cnic', type: 'text', label: 'CNIC' },
       { param: 'mobile', column: 'mobile', type: 'text', label: 'Supplier mobile' },
       { param: 'email', column: 'email', type: 'text', label: 'Email' },
     ],
+    unique: [{ field: 'manual_code', label: 'Supplier manual code' }],
   }),
 
   employees: resource({
